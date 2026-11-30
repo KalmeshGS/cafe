@@ -362,22 +362,29 @@ Cloud.ensureMonth = async (mk, quiet) => {
   if (!quiet) render();
 };
 
-/* ---------------- signing in & out ---------------- */
-async function attach(cid, user, restoring) {
-  Cloud.cid = cid; Cloud.loading = true; render();
-  const ms = await FB.getDoc(cref('members', user.uid));
-  const m = ms.exists() ? ms.data() : null;
-  if (!m || m.active !== true) { await Cloud.signOut(m ? 'This account has been disabled. Ask the owner.' : 'You no longer have access to this café.'); return; }
-  if (m.mustChange) { // e.g. a refresh while "Set your own password" was open: never skip the forced change
-    Cloud.loading = false; Cloud.pendingUser = { cid, user, member: m }; render();
-    return openSheet(changePwSheet({ id: user.uid, name: m.name, hash: 'online' }, 'first'));
-  }
-  Cloud.me = { ...m, id: user.uid, hash: 'online' };
-  if (!restoring || Session._id !== user.uid) Session.set(user.uid); // fresh login; a refresh keeps the lock state
-  App.kotSeen = null;
-  Cloud.rulesOutdated = false;
+/* ---------------- staff log in with just their Employee ID ----------------
+   loginIndex/{loginId} → { cid }: public, holds nothing but the café code. Written by the owner's app
+   when a login is given (and once for older logins). If two cafés ever share an ID, the second one is
+   not indexed and its staff type the café code as before. */
+async function cafeOfLogin(who) {
+  const id = String(who || '').trim().toLowerCase(); if (!id || id.includes('@')) return '';
+  try { const s = await FB.getDoc(FB.doc(Cloud.db, 'loginIndex', id)); return s.exists() ? String(s.data().cid || '') : ''; } catch (e) { return ''; }
+}
+function indexLogin(loginId) { if (Cloud.cid && loginId) FB.setDoc(FB.doc(Cloud.db, 'loginIndex', loginId), { cid: Cloud.cid }).catch(() => {}); }
+/** Owner's app: make sure every existing login of this café is in the index (once per login) */
+function indexAllLogins() {
+  if (!Cloud.attached || Cloud.demo || Session.role() !== 'owner') return;
+  let done = []; try { done = JSON.parse(localStorage.getItem(`cj.lix.${Cloud.cid}`) || '[]'); } catch (e) { /* ignore */ }
+  const todo = Object.keys(Cloud.logins || {}).filter((id) => !done.includes(id));
+  if (!todo.length) return;
+  todo.forEach(indexLogin);
+  try { localStorage.setItem(`cj.lix.${Cloud.cid}`, JSON.stringify([...done, ...todo])); } catch (e) { /* ignore */ }
+}
+
+/** Start every live listener for a role (returns the first-snapshot promises) */
+function startListeners(role) {
   S = emptyState(); Cloud.mirror = {}; Cloud.privateCache = {}; Cloud.members = {}; Cloud.logins = {}; Cloud.loadedMonths = new Set();
-  const role = m.role;
+  Cloud.rulesOutdated = false;
   const jobs = [];
   for (const spec of SPEC) {
     if (!readable(spec, role)) continue;
@@ -387,8 +394,39 @@ async function attach(cid, user, restoring) {
   if (role === 'owner') {
     jobs.push(listen(ccol('members'), (snap) => { snap.docChanges().forEach((ch) => { if (ch.type === 'removed') delete Cloud.members[ch.doc.id]; else Cloud.members[ch.doc.id] = ch.doc.data(); }); rebuildUsers(); }));
     jobs.push(listen(ccol('logins'), (snap) => { snap.docChanges().forEach((ch) => { if (ch.type === 'removed') delete Cloud.logins[ch.doc.id]; else Cloud.logins[ch.doc.id] = ch.doc.data(); }); rebuildUsers(); }));
-  } else S.users = [Cloud.me];
+  }
+  return jobs;
+}
+const stopListeners = () => { Cloud.unsubs.forEach((u) => { try { u(); } catch (e) { /* ignore */ } }); Cloud.unsubs = []; };
+/** The role this person had in this café last time (so the data can start loading while the login is checked) */
+const roleKey = (uid, cid) => `cj.role.${cid}.${uid}`;
+function rememberedRole(uid, cid) { try { return cafeStore().getItem(roleKey(uid, cid)) || ''; } catch (e) { return ''; } }
+
+/* ---------------- signing in & out ---------------- */
+async function attach(cid, user, restoring, guess) {
+  Cloud.cid = cid; Cloud.loading = true; render();
+  // Speed: check the login and load the café at the same time (one wait instead of two). If the guessed
+  // role is wrong, the listeners are simply started again for the real role.
+  const early = guess || rememberedRole(user.uid, cid);
+  const earlyJobs = early && ROLES[early] ? startListeners(early) : null;
+  const ms = await FB.getDoc(cref('members', user.uid));
+  const m = ms.exists() ? ms.data() : null;
+  const dropEarly = () => { if (earlyJobs) { stopListeners(); S = emptyState(); Cloud.rulesOutdated = false; } };
+  if (!m || m.active !== true) { dropEarly(); await Cloud.signOut(m ? 'This account has been disabled. Ask the owner.' : 'You no longer have access to this café.'); return; }
+  if (m.mustChange) { // e.g. a refresh while "Set your own password" was open: never skip the forced change
+    dropEarly();
+    Cloud.loading = false; Cloud.pendingUser = { cid, user, member: m }; render();
+    return openSheet(changePwSheet({ id: user.uid, name: m.name, hash: 'online' }, 'first'));
+  }
+  Cloud.me = { ...m, id: user.uid, hash: 'online' };
+  if (!restoring || Session._id !== user.uid) Session.set(user.uid); // fresh login; a refresh keeps the lock state
+  App.kotSeen = null;
+  const role = m.role;
+  let jobs = earlyJobs;
+  if (!earlyJobs || early !== role) { if (earlyJobs) stopListeners(); jobs = startListeners(role); }
+  try { cafeStore().setItem(roleKey(user.uid, cid), role); } catch (e) { /* ignore */ }
   await Promise.all(jobs);
+  if (role !== 'owner') S.users = [Cloud.me];
   // Show a small "offline" notice whenever the live connection drops
   Cloud.unsubs.push(FB.onSnapshot(cref('meta', 'settings'), { includeMetadataChanges: true }, (snap) => {
     document.body.classList.toggle('is-offline', snap.metadata.fromCache);
@@ -407,6 +445,7 @@ async function attach(cid, user, restoring) {
   const keep = restoring && viewsFor(role).includes(parseHash().view);
   if (!keep) history.replaceState(null, '', `#/${viewsFor(role)[0]}`);
   render();
+  if (role === 'owner') setTimeout(indexAllLogins, 4000);
   if (restoring) return;
   const n = role === 'owner' ? openRequests().length : 0;
   toast(n ? `Welcome, ${m.name} — ${n} login request${n > 1 ? 's' : ''} waiting` : `Welcome, ${m.name}`);
@@ -438,16 +477,10 @@ async function lockLogin(cid, loginId) {
     }
   } catch (e) { /* ignore */ }
 }
-async function afterSignIn(cid, user) {
+async function afterSignIn(cid, user, guess) {
   Session.set(user.uid);
-  const ms = await FB.getDoc(FB.doc(Cloud.db, 'cafes', cid, 'members', user.uid));
-  const m = ms.exists() ? ms.data() : null;
-  if (!m || m.active !== true) { await FB.signOut(Cloud.auth); return formError(m ? 'This account has been disabled. Ask the owner.' : 'You no longer have access to this café.'); }
-  if (m.mustChange) {
-    Cloud.pendingUser = { cid, user, member: m };
-    return openSheet(changePwSheet({ id: user.uid, name: m.name, hash: 'online' }, 'first'));
-  }
-  await attach(cid, user);
+  // attach() checks the login (disabled / must set a password) while the café loads — one wait, not two
+  await attach(cid, user, false, guess);
 }
 
 /* ---------------- screens shown before login ---------------- */
@@ -573,6 +606,7 @@ Cloud.giveAccess = async ({ staff, name, phone, role, pw }) => {
     b.set(cref('logins', loginId), { email, uid: newUid, failed: 0, locked: false, version: 1 });
     await b.commit();
     Cloud.logins[loginId] = { email, uid: newUid, failed: 0, locked: false, version: 1 };
+    indexLogin(loginId);
     return { ok: true, name, role, loginId: label };
   } catch (e) { return { ok: false, name, role, error: friendly(e) }; }
 };
@@ -706,8 +740,9 @@ function installOverrides() {
         try { await FB.sendPasswordResetEmail(Cloud.auth, who); } catch (e) { /* same answer either way */ }
         return openSheet(cloudSheet('Forgot password', 'Check your email', `<p>If <b>${esc(who)}</b> is an owner account, we've emailed a link to set a new password.</p><p class="muted">Check spam too. The link works for a limited time.</p>${btn('OK', 'closeSheet', { cls: 'primary block' })}`));
       }
-      if (!code) return formError('Enter your café code first (ask the owner).');
-      try { await createRequest(code, who.toLowerCase()); } catch (e) { /* same answer either way */ }
+      const rcode = code || await cafeOfLogin(who);
+      if (!rcode) return formError('Enter your café code first (ask the owner).');
+      try { await createRequest(rcode, who.toLowerCase()); } catch (e) { /* same answer either way */ }
       openSheet(requestSentSheet());
     },
     async cloudRequest(el) {
@@ -728,6 +763,7 @@ function installOverrides() {
       const b = FB.writeBatch(Cloud.db);
       b.delete(cref('members', u.id)); if (u.loginId) b.delete(cref('logins', u.loginId));
       try { await b.commit(); } catch (e) { return formError(friendly(e)); }
+      if (u.loginId) FB.deleteDoc(FB.doc(Cloud.db, 'loginIndex', u.loginId)).catch(() => {});
       closeRequests(u, 'dismissed'); closeSheet(); save();
     },
     setPwOpen(el) {
@@ -761,7 +797,7 @@ function installOverrides() {
     },
     async login(fd, form) {
       const who = String(fd.get('who') || '').trim(), pw = String(fd.get('pw') || '');
-      const code = String(fd.get('cafe') || Cloud.cafeCode || '').trim().toLowerCase();
+      let code = String(fd.get('cafe') || Cloud.cafeCode || '').trim().toLowerCase();
       App.loginWho = who;
       if (!who || !pw) return formError('Enter your Employee ID (or owner email) and password.');
       busy(form, true);
@@ -773,8 +809,9 @@ function installOverrides() {
           if (!prof.exists()) { await FB.signOut(Cloud.auth); return formError('This email has no café yet — if sign-up stopped half-way, tap Sign up and use the same email and password to finish it. Staff: log in with your Employee ID.'); }
           const pd = prof.data(), mine = [pd.cafeId, ...(pd.branches || [])];
           let last = ''; try { last = localStorage.getItem('cj.cafe') || ''; } catch (e) { /* ignore */ }
-          return await afterSignIn(mine.includes(last) ? last : pd.cafeId, cred.user);
+          return await afterSignIn(mine.includes(last) ? last : pd.cafeId, cred.user, 'owner');
         }
+        if (!code) code = await cafeOfLogin(who);
         if (!code) return formError('Enter your café code (ask the owner).');
         const loginId = who.toLowerCase();
         const lref = FB.doc(Cloud.db, 'cafes', code, 'logins', loginId);

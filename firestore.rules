@@ -236,6 +236,15 @@ service cloud.firestore {
     }
 
     // Which café an owner belongs to (so owners can log in with just email + password)
+    // Employee ID → café code, so staff can log in on a new phone without typing the café code.
+    // Public (needed before signing in) and holds nothing else; only that café's owner writes it.
+    match /loginIndex/{loginId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.resource.data.keys().hasOnly(['cid']) && request.resource.data.cid is string && owner(request.resource.data.cid);
+      allow update: if request.resource.data.keys().hasOnly(['cid']) && request.resource.data.cid == resource.data.cid && owner(resource.data.cid);
+      allow delete: if owner(resource.data.cid);
+    }
     match /profiles/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid

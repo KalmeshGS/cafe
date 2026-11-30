@@ -5,7 +5,8 @@
    · Switch between branches; the app remembers the last one
    · All branches: today's and this month's sales side by side
    ========================================================= */
-const branchesOn = () => typeof Cloud !== 'undefined' && Cloud.on && Cloud.attached && Session.role() === 'owner';
+// only for a real owner login (never the guest demo, never offline)
+const branchesOn = () => typeof Cloud !== 'undefined' && Cloud.on && Cloud.attached && !Cloud.demo && Session.role() === 'owner' && !!Cloud.auth?.currentUser;
 
 async function loadBranches(force) {
   const uidMe = Cloud.auth?.currentUser?.uid;
@@ -38,7 +39,8 @@ async function loadBranchSales() {
 }
 function branchCard() {
   if (!branchesOn()) return '';
-  if (!App.branches || App.branchesFor !== Cloud.auth?.currentUser?.uid) { if (!App.brLoad) { App.brLoad = true; loadBranches(true).finally(() => { App.brLoad = false; calmRender(); }); } return ''; }
+  // load once per login; redraw only if the list really arrived (no redraw loop)
+  if (!App.branches || App.branchesFor !== Cloud.auth.currentUser.uid) { if (!App.brLoad && App.brTried !== Cloud.auth.currentUser.uid) { App.brLoad = true; App.brTried = Cloud.auth.currentUser.uid; loadBranches(true).then((l) => { App.brLoad = false; if (l && l.length) calmRender(); }, () => { App.brLoad = false; }); } return ''; }
   if (App.branches.length > 1 && (!App.branchSales || Date.now() - App.branchSales.at > 120000) && !App.brLoading) { App.brLoading = true; loadBranchSales().finally(() => { App.brLoading = false; }); }
   const d = App.branchSales?.data || {};
   const list = App.branches;

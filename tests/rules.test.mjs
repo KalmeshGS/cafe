@@ -39,6 +39,7 @@ async function seed() {
     await setDoc(doc(db, 'cafes', C, 'expenses', 'e1'), { id: 'e1', amount: 10, date: '2026-11-25' });
     await setDoc(doc(db, 'cafes', C, 'staffPrivate', 'st1'), { salary: 15000 });
     for (const r of [...ROLES, 'other']) await setDoc(doc(db, 'profiles', 'u_' + r), { cafeId: C });
+    await setDoc(doc(db, 'loginIndex', 'l_waiter'), { cid: C });
     await setDoc(doc(db, 'cafes', C, 'menu', 'm1'), { id: 'm1', name: 'Tea', cat: 'Drinks', price: 20, available: true });
   });
 }
@@ -138,6 +139,12 @@ await each('add a staff task', ['owner', 'manager'], (db) => setDoc(ref(db, 'tas
 await each('tick a task', ALL, (db) => setDoc(ref(db, 'taskLog', '2026-11-28'), { t1: { by: 'x', at: now } }));
 await each('add a training page', ['owner', 'manager'], (db) => setDoc(ref(db, 'guides', 'g1'), { id: 'g1', title: 'x', body: 'y' }));
 await each('mark training as read', ALL, (db) => setDoc(ref(db, 'guideReads', 'g1'), { x: { name: 'x', at: now } }));
+
+await each('look up a café by Employee ID (before login)', [...ROLES, 'locked', 'outsider', 'anon'], (db) => getDoc(doc(db, 'loginIndex', 'l_waiter')));
+await each('list every Employee ID', [], (db) => getDocs(collection(db, 'loginIndex')));
+await each('index a login for my café', ['owner'], (db) => setDoc(doc(db, 'loginIndex', 'l_new'), { cid: C }));
+await each("point an ID to ANOTHER café", [], (db) => setDoc(doc(db, 'loginIndex', 'l_waiter'), { cid: 'c2' }));
+await each('remove an ID from the index', ['owner'], (db) => deleteDoc(doc(db, 'loginIndex', 'l_waiter')));
 
 await env.cleanup();
 const byLabel = {};
