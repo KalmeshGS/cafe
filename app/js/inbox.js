@@ -55,6 +55,9 @@ function notifications() {
     title: `Approve? ${money(o.discReq.amount)} off · ${orderLabel(o)}`, body: `${o.discReq.what} — ${o.discReq.reason} (asked by ${o.discReq.by})`,
   }));
 
+  // Refunds waiting for approval (manager / owner)
+  if (['owner', 'manager'].includes(role) && typeof pendingRefunds === 'function') pendingRefunds().forEach((o) => out.push({ id: `rfd:${o.id}:${o.refundReq.at}`, type: 'approval', ic: 'receipt', at: o.refundReq.at, link: `#/billing?o=${o.id}`, title: `Approve refund? ${money(o.refundReq.amount)} · bill #${o.no}`, body: `${o.refundReq.items} — ${o.refundReq.reason} (${o.refundReq.by})` }));
+
   // Tables asking for the bill (cashier / manager / owner)
   if (can('billing')) {
     openOrders().filter(billAsked).forEach((o) => out.push({

@@ -176,7 +176,7 @@ function creditCard() {
   const due = paidOrders().filter((o) => o.method === 'credit' && !o.creditPaid).sort((a, b) => a.paidAt - b.paidAt);
   if (!due.length) return '';
   return `<section class="card">${eyebrow('Credit to collect')}
-    ${due.map((o) => `<div class="line-row credit-row"><span><strong>${esc(o.credit?.name || 'Customer')}</strong><small class="muted">Bill #${o.no} · ${esc(ago(o.paidAt))}${o.credit?.phone ? ` · ${esc(o.credit.phone)}` : ''}</small></span><b>${money(o.total)}</b>${btn('Collected', 'creditOpen', { cls: 'ghost sm', data: `data-id="${o.id}"` })}</div>`).join('')}
+    ${due.map((o) => `<div class="line-row credit-row">${o.credit?.phone ? `<button class="icon-btn sm" data-act="creditRemind" data-name="${esc(o.credit?.name || '')}" data-phone="${esc(o.credit.phone)}" aria-label="Remind on WhatsApp" title="Remind on WhatsApp">${icon('send')}</button>` : ''}<span><strong>${esc(o.credit?.name || 'Customer')}</strong><small class="muted">Bill #${o.no} · ${esc(ago(o.paidAt))}${o.credit?.phone ? ` · ${esc(o.credit.phone)}` : ''}</small></span><b>${money(o.total)}</b>${btn('Collected', 'creditOpen', { cls: 'ghost sm', data: `data-id="${o.id}"` })}</div>`).join('')}
     <div class="line-row total"><span>Total to collect</span><b class="neg">${money(sum(due, (o) => o.total))}</b></div></section>`;
 }
 function creditSheet(o) {
@@ -219,7 +219,8 @@ function daySummaryHtml(dk = dayKey()) {
     <p><b>Payments</b></p>${Object.entries(pm).map(([k, m]) => r(m.label, bm[k] || 0)).join('')}${bm.credit ? r('Credit (to collect)', bm.credit) : ''}<hr>
     ${r('Complimentary', `${comp.length} · ${money(sum(comp, (o) => o.subtotal || 0))}`)}
     ${r('Cancelled', `${cancelled.length} · ${money(sum(cancelled, orderSubtotal))}`)}
-    ${r('Discounted bills', String(real.filter((o) => o.discount > 0).length))}<hr>
+    ${r('Discounted bills', String(real.filter((o) => o.discount > 0).length))}
+    ${typeof refundsOn === 'function' && refundsOn(dk).length ? r('Refunds', `${refundsOn(dk).length} · −${money(sum(refundsOn(dk), (x) => x.amount))}`) : ''}<hr>
     <p>Printed ${esc(new Date().toLocaleString())}${Session.user()?.name ? ` · ${esc(Session.user().name)}` : ''}</p></div>`;
 }
 

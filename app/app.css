@@ -1307,3 +1307,14 @@ input[type=month].rep-date { min-width: 11em; }
 .pay-row .btn-row { margin-top: 6px; }
 .g-list { max-height: 55vh; overflow: auto; margin: 8px 0; }
 .loy-form summary { cursor: pointer; list-style: none; }
+
+.denom summary { cursor: pointer; margin-top: 4px; }
+.denom-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 6px; }
+.denom-grid .field span { font-size: 12px; }
+.upi-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 8px 0; }
+.upi-qr svg { width: 168px; height: 168px; background: #fff; padding: 6px; border-radius: 10px; }
+.r-qr { text-align: center; margin-top: 6px; } .r-qr svg { width: 140px; height: 140px; }
+.list-btn.parked { opacity: .75; border-style: dashed; }
+.kbd-hint { margin: 2px 0 10px; }
+@media (max-width: 899px) { .kbd-hint { display: none; } }
+.credit-row { align-items: center; gap: 8px; }
