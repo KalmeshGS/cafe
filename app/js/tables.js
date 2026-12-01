@@ -57,7 +57,7 @@ function tablesView() {
     const st = !o && ms ? TABLE_STATES[ms.status] : null;
     const body = joinedTo ? `<span>With ${esc(joinedTo)}</span><small>Joined table</small>`
       : o
-      ? `<span>${money(orderSubtotal(o))}${more ? ` <small>+${more} bill${more > 1 ? 's' : ''}</small>` : ''}</span><small>${pl(sum(o.items, (l) => l.qty), 'item')} · ${elapsedMin(o.createdAt)}</small>`
+      ? `<span>${money(orderSubtotal(o))}${more ? ` <small>+${more} bill${more > 1 ? 's' : ''}</small>` : ''}</span>${o.covers ? `<small>${pl(Number(o.covers), 'guest')}</small>` : ''}${o.rush ? `<small class="neg">${icon('alert')} rush</small>` : ''}<small>${pl(sum(o.items, (l) => l.qty), 'item')} · ${elapsedMin(o.createdAt)}</small>`
       : st ? `<em class="st-label">${icon(st.ic)} ${esc(st.label)}</em>${ms.note ? `<small>${esc(ms.note)}</small>` : ''}`
         : '<small>Free</small>';
     const w = waiterOf(t), mine = w && w.id === Session.user()?.id;

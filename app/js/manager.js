@@ -207,6 +207,8 @@ Views.me = () => {
         ${tasks.map((t) => { const d = taskDone(t.id); return `<label class="check tk-mine"><input type="checkbox" data-act="taskTick" data-id="${t.id}" ${d ? 'checked' : ''}><span>${esc(t.title)}${d ? `<small class="muted"> · ${esc(d.by)} ${esc(fmtTime(d.at))}</small>` : ''}</span></label>`; }).join('') || '<p class="muted sm">No tasks for you today.</p>'}
       </section>
     </div>
+    ${typeof myDayCard === 'function' ? myDayCard() : ''}
+    ${['waiter', 'captain'].includes(role) ? `<div class="btn-row">${btn('Hand over my tables', 'handTablesOpen', { cls: 'ghost', ic: 'users' })}</div>` : ''}
     <section class="card"><div class="card-head">${eyebrow('My week')}</div><div class="week-row">${week.map((d, i) => { const pn = planFor(pk, d); return `<div class="wk ${d === dk ? 'on' : ''}"><small>${DOW[i]} ${Number(d.slice(8))}</small><b>${esc(pn || '—')}</b>${pn && !['Off', 'Leave'].includes(pn) ? `<small>${esc(shiftTime(d, pn))}</small>` : ''}</div>`; }).join('')}</div></section>
     <div class="grid-2">
       <section class="card"><div class="card-head">${eyebrow('Leave')}${btn('Ask for leave', 'leaveAskOpen', { cls: 'ghost sm', ic: 'calendar' })}</div>

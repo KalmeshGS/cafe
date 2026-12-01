@@ -33,7 +33,7 @@ function notifications() {
 
   // Food ready to serve
   S.kots.filter((k) => (k.status === 'ready' || (k.status === 'served' && now - k.updatedAt < day))
-    && (role === 'waiter' ? k.byId === me.id : ['owner', 'manager', 'cashier', 'captain'].includes(role))).forEach((k) => out.push({
+    && (role === 'waiter' ? kotMine(k, me) : ['owner', 'manager', 'cashier', 'captain'].includes(role))).forEach((k) => out.push({
     id: `ready:${k.id}`, type: 'ready', ic: 'check', at: k.updatedAt, link: '#/orders',
     title: k.status === 'ready' ? `Food ready to serve · ${tableTxt(k)}` : `Served · ${tableTxt(k)}`, body: itemsTxt(k), done: k.status === 'served',
   }));
