@@ -146,6 +146,10 @@ await each('index a login for my café', ['owner'], (db) => setDoc(doc(db, 'logi
 await each("point an ID to ANOTHER café", [], (db) => setDoc(doc(db, 'loginIndex', 'l_waiter'), { cid: 'c2' }));
 await each('remove an ID from the index', ['owner'], (db) => deleteDoc(doc(db, 'loginIndex', 'l_waiter')));
 
+await each('refund a paid bill (or ask for approval)', ['owner', 'manager', 'cashier'], (db) => updateDoc(ref(db, 'orders', 'o_paid'), { refunds: [{ at: now, amount: 10, reason: 'x', method: 'cash', by: 'x' }] }));
+await each('refund AND change the total', ['owner'], (db) => updateDoc(ref(db, 'orders', 'o_paid'), { refunds: [{ at: now, amount: 10 }], total: 1 }));
+await each('pay by UPI with a reference', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'orders', 'o_open'), paid('o_open', 'upi', { upiRef: '4821' })));
+
 await env.cleanup();
 const byLabel = {};
 results.forEach((r) => { const label = r.slice(23).split(' — ')[0]; (byLabel[label] = byLabel[label] || []).push(r.startsWith('ok') ? '✓' : '✗'); });

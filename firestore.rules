@@ -170,6 +170,8 @@ service cloud.firestore {
           // cancel an open bill (kept, with a reason, for the owner's leakage check)
           || (can(cid, ['manager', 'cashier']) && resource.data.status == 'open' && request.resource.data.status == 'cancelled'
               && request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() > 0)
+          // refunds on a paid bill: the cashier asks (above the limit) / records; the manager approves
+          || (can(cid, ['manager', 'cashier']) && resource.data.status == 'paid' && onlyKeys(['refunds', 'refundReq']))
           // guest feedback after the bill (stars + a note), by anyone on the floor
           || (floor() && resource.data.status == 'paid' && onlyKeys(['rating', 'feedback'])
               && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5)

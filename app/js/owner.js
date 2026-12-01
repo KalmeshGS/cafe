@@ -21,7 +21,8 @@ function drawerExpected(dk = dayKey()) {
   const cashSales = byMethod(paidOn(dk)).cash || 0;
   const credit = sum(S.orders.filter((o) => o.creditPaid && o.creditPaid.method === 'cash' && dayKey(o.creditPaid.at) === dk), (o) => o.total);
   const ins = sum((d.moves || []).filter((m) => m.type === 'in'), (m) => m.amt), outs = sum((d.moves || []).filter((m) => m.type === 'out'), (m) => m.amt);
-  return { open: Number(d.open?.amt) || 0, cashSales, credit, ins, outs, expected: round2((Number(d.open?.amt) || 0) + cashSales + credit + ins - outs) };
+  const refunds = sum(S.orders.flatMap((o) => (o.refunds || []).filter((r) => r.method === 'cash' && dayKey(r.at) === dk)), (r) => r.amount);
+  return { open: Number(d.open?.amt) || 0, cashSales, credit, ins, outs, refunds, expected: round2((Number(d.open?.amt) || 0) + cashSales + credit + ins - outs - refunds) };
 }
 function drawerSheet() {
   const dk = dayKey(), d = drawerOf(dk), e = drawerExpected(dk);
@@ -29,9 +30,12 @@ function drawerSheet() {
   return `${sheetHead('Cash drawer', fmtDate(new Date(), { weekday: 'long', day: 'numeric', month: 'short' }))}
     ${!d?.open ? `<form class="form" data-form="drawerOpen">
         <p class="muted sm">Count the cash in the drawer before the first bill.</p>
-        <label class="field"><span>Opening cash</span><input name="amt" type="number" min="0" step="any" inputmode="decimal" required autofocus></label>
+        <label class="field"><span>Opening cash</span><input name="amt" id="dr-open" type="number" min="0" step="any" inputmode="decimal" required autofocus></label>
+        ${typeof denomHtml === 'function' ? denomHtml('dr-open') : ''}
         <button class="btn primary block" type="submit">${icon('check')}<span>Start the day</span></button></form>`
-    : `${row('Opening cash', e.open)}${row('+ Cash sales', e.cashSales)}${e.credit ? row('+ Credit collected in cash', e.credit) : ''}${e.ins ? row('+ Cash added', e.ins) : ''}${e.outs ? row('− Cash taken out', -e.outs) : ''}${row('Should be in the drawer', e.expected, 'total')}
+    : `${row('Opening cash', e.open)}${row('+ Cash sales', e.cashSales)}${e.credit ? row('+ Credit collected in cash', e.credit) : ''}${e.ins ? row('+ Cash added', e.ins) : ''}${e.outs ? row('− Cash taken out', -e.outs) : ''}${e.refunds ? row('− Cash refunds', -e.refunds) : ''}${row('Should be in the drawer', e.expected, 'total')}
+      ${(d.shifts || []).length ? `<details><summary class="muted sm">Shift handovers (${d.shifts.length})</summary>${d.shifts.map((s) => `<div class="line-row sm"><span>${esc(s.by)} → ${esc(s.nextBy || '—')} · ${esc(fmtTime(s.at))}</span><span class="${s.diff < 0 ? 'neg' : ''}">${s.diff === 0 ? 'matched' : s.diff < 0 ? `short ${money(-s.diff)}` : `extra ${money(s.diff)}`}</span></div>`).join('')}</details>` : ''}
+      ${!d.close ? `<div class="btn-row">${btn('Hand over my shift', 'handoverOpen', { cls: 'ghost sm', ic: 'users' })}</div>` : ''}
       ${(d.moves || []).length ? `<details><summary class="muted sm">Cash in / out (${d.moves.length})</summary>${d.moves.map((m) => `<div class="line-row sm"><span>${m.type === 'in' ? '+' : '−'} ${esc(m.reason)} · ${esc(m.by)} · ${esc(fmtTime(m.at))}</span><span>${money(m.amt)}</span></div>`).join('')}</details>` : ''}
       ${d.close ? `<div class="banner ${d.close.diff < 0 ? 'warn' : 'info'}">${icon(d.close.diff < 0 ? 'alert' : 'check')}<span>Closed by ${esc(d.close.by)} at ${esc(fmtTime(d.close.at))}: counted ${money(d.close.counted)} — ${d.close.diff === 0 ? 'matches ✓' : d.close.diff < 0 ? `<b>short by ${money(-d.close.diff)}</b>` : `extra ${money(d.close.diff)}`}${d.close.note ? ` · ${esc(d.close.note)}` : ''}</span></div>`
         : `<form class="form" data-form="drawerMove">
@@ -41,8 +45,9 @@ function drawerSheet() {
           <button class="btn ghost block" type="submit">Record</button></form>
         <form class="form" data-form="drawerClose">
           ${eyebrow('Close the day')}
-          <div class="row-2"><label class="field"><span>Cash counted</span><input name="counted" type="number" min="0" step="any" inputmode="decimal" required></label>
+          <div class="row-2"><label class="field"><span>Cash counted</span><input name="counted" id="dr-close" type="number" min="0" step="any" inputmode="decimal" required></label>
           <label class="field"><span>Note <em>(optional)</em></span><input name="note" maxlength="60"></label></div>
+          ${typeof denomHtml === 'function' ? denomHtml('dr-close') : ''}
           <p class="neg sm" id="form-err" role="alert"></p>
           <button class="btn primary block" type="submit">${icon('lock')}<span>Close the drawer</span></button></form>`}`}`;
 }
@@ -55,6 +60,7 @@ const ALERT_TEXT = {
   lowered: (a) => [`Bill lowered after printing · #${a.no || ''}`, `printed ${money(a.printed || 0)}, paid ${money(a.paid || 0)} (by ${a.by})`],
   comp: (a) => [`Free bill · ${a.table || ''} #${a.no || ''}`, `${money(a.amount || 0)} — ${a.reason || ''} (by ${a.by})`],
   unclaimed: (a) => [`Food not collected · ${a.table || ''}`, `${money(a.amount || 0)} (by ${a.by})`],
+  refund: (a) => [`Refund · bill #${a.no || ''}`, `${money(a.amount || 0)} — ${a.reason || ''} (by ${a.by})`],
 };
 /** Today's things the owner should know about → [{ key, title, body, at, link }] */
 function ownerAlerts(dk = dayKey()) {
@@ -63,6 +69,7 @@ function ownerAlerts(dk = dayKey()) {
   paidOn(dk).filter((o) => o.method !== 'comp' && o.discount > 0 && o.discount >= c.discMin && o.discount >= (o.subtotal || orderSubtotal(o)) * c.discPct / 100)
     .forEach((o) => out.push({ key: `d:${o.id}`, title: `Big discount · ${orderLabel(o)} #${o.no}`, body: `${money(o.discount)} off ${money(o.subtotal || orderSubtotal(o))}${o.discReq?.decidedBy ? ` (approved by ${o.discReq.decidedBy})` : ''} — by ${o.by || '—'}`, at: o.paidAt, link: `#/billing?o=${o.id}` }));
   const d = drawerOf(dk);
+  (d?.shifts || []).filter((s) => s.diff <= -c.shortMin).forEach((s) => out.push({ key: `sh:${dk}:${s.at}`, title: `Shift short by ${money(-s.diff)}`, body: `${s.by} handed over ${money(s.counted)}, should be ${money(s.expected)}`, at: s.at, link: '#/billing' }));
   if (d?.close && d.close.diff <= -c.shortMin) out.push({ key: `c:${dk}`, title: `Cash short by ${money(-d.close.diff)}`, body: `Counted ${money(d.close.counted)}, should be ${money(d.close.expected)} — closed by ${d.close.by}`, at: d.close.at, link: '#/billing' });
   priceRises(10).filter((r) => r.to.date === dk).forEach((r) => out.push({ key: `p:${r.s.id}:${r.to.at}`, title: `${r.s.name} costs ${r.pct}% more`, body: `${money(r.from.unit)} → ${money(r.to.unit)} per ${r.s.unit} from ${r.to.vendor}`, at: r.to.at, link: '#/stock' }));
   licDue().forEach((l) => { const n = daysTo(l.due); out.push({ key: `l:${l.id}:${l.due}`, title: `${l.name} ${n < 0 ? `overdue by ${-n} day${n === -1 ? '' : 's'}` : n === 0 ? 'due today' : `due in ${n} day${n === 1 ? '' : 's'}`}`, body: `${l.no ? `No. ${l.no} · ` : ''}${fmtDate(keyToDate(l.due), { day: 'numeric', month: 'short', year: 'numeric' })}`, at: Math.min(Date.now(), keyToDate(l.due).getTime()), link: '#/dashboard' }); });
@@ -218,7 +225,9 @@ function gstData(R) {
   const cancelled = S.orders.filter((o) => o.status === 'cancelled' && inR(dayKey(o.cancelledAt || o.createdAt), R));
   const byRate = {}; const days = {};
   paid.forEach((o) => {
-    const g = gstOf(o), r = byRate[g.rate] = byRate[g.rate] || { rate: g.rate, bills: 0, taxable: 0, tax: 0 };
+    const g = gstOf(o), back = (o.refunds || []).filter((x) => inR(dayKey(x.at), R)).reduce((s, x) => s + x.amount, 0);
+    if (back && o.total) { const k = back / o.total; g.taxable = round2(g.taxable * (1 - k)); g.tax = round2(g.tax * (1 - k)); }
+    const r = byRate[g.rate] = byRate[g.rate] || { rate: g.rate, bills: 0, taxable: 0, tax: 0 };
     r.bills++; r.taxable = round2(r.taxable + g.taxable); r.tax = round2(r.tax + g.tax);
     const k = dayKey(o.paidAt), d = days[k] = days[k] || { date: k, bills: 0, taxable: 0, tax: 0, total: 0, cash: 0, upi: 0, card: 0, credit: 0 };
     d.bills++; d.taxable = round2(d.taxable + g.taxable); d.tax = round2(d.tax + g.tax); d.total = round2(d.total + o.total);
@@ -226,7 +235,7 @@ function gstData(R) {
   });
   const nos = paid.map((o) => Number(o.no)).filter((n) => n > 0).sort((a, b) => a - b);
   const gstin = String(S.settings?.gstin || '').toUpperCase(), sc = gstin.slice(0, 2);
-  return { paid, cancelled, rates: Object.values(byRate).sort((a, b) => a.rate - b.rate), days: Object.values(days).sort((a, b) => a.date.localeCompare(b.date)), nos, gstin, pos: STATE_CODES[sc] || STATE_CODES[Number(sc)] ? `${sc}-${STATE_CODES[sc] || STATE_CODES[Number(sc)]}` : '', taxable: round2(sum(paid, (o) => gstOf(o).taxable)), tax: round2(sum(paid, (o) => gstOf(o).tax)) };
+  return { paid, cancelled, rates: Object.values(byRate).sort((a, b) => a.rate - b.rate), days: Object.values(days).sort((a, b) => a.date.localeCompare(b.date)), nos, gstin, pos: STATE_CODES[sc] || STATE_CODES[Number(sc)] ? `${sc}-${STATE_CODES[sc] || STATE_CODES[Number(sc)]}` : '', taxable: round2(sum(Object.values(byRate), (r) => r.taxable)), tax: round2(sum(Object.values(byRate), (r) => r.tax)) }; // after refunds
 }
 function gstCard(R) {
   const g = gstData(R), half = (t) => round2(t / 2);
@@ -250,7 +259,7 @@ function gstWorkbook(R) {
 /** Profit & loss for a period, with prime cost (food + staff) */
 function pnlData(R) {
   const paid = paidInRange(R).filter((o) => o.method !== 'comp'), exps = expensesInRange(R);
-  const sales = round2(sum(paid, (o) => gstOf(o).taxable));
+  const sales = round2(sum(paid, (o) => { const g = gstOf(o), back = sum((o.refunds || []).filter((x) => inR(dayKey(x.at), R)), (x) => x.amount); return o.total ? g.taxable * (1 - back / o.total) : g.taxable; }));
   const byCat = (c) => round2(sum(exps.filter((e) => e.cat === c), (e) => e.amount));
   const purchases = round2(sum((S.stockLog || []).filter((x) => x.type === 'purchase' && inR(x.date, R)), (x) => x.total || 0));
   const food = round2(purchases + byCat('Kitchen') + byCat('Vendor'));

@@ -66,6 +66,7 @@ function render() {
   }
   const role = Session.role();
   if (!role) { root.innerHTML = Session.locked && Session.account() ? Views.lockScreen() : Views.login(); return; }
+  setTimeout(() => { if (typeof fillUpiQr === 'function' && document.getElementById('upi-qr')) fillUpiQr(); }, 0);
   checkReady(); checkNotices(); checkDuty(); checkBillReq(); checkApprovals(); syncTeam(); checkOwnerAlerts(); checkTeamAlerts();
   if ((App.setup.mode === 'later' || App.setup.mode === 'profile') && App.setup.step > 0 && role === 'owner') { root.innerHTML = Views.setup(); return; }
   let { view, params } = parseHash();
@@ -229,8 +230,9 @@ const Actions = {
   },
   printReceipt(el) {
     const o = byId(S.orders, el.dataset.id); if (!o) return;
+    const dup = o.status === 'paid' && (o.receiptPrinted || (S.audit || []).some((a) => a.type === 'reprint' && a.orderId === o.id));
     if (o.status === 'paid') { audit('reprint', { no: o.no, total: o.total, orderId: o.id }); persist(); }
-    printBill(receiptHtml(o));
+    printBill(receiptHtml(o, null, { dup })); // a second copy says DUPLICATE
   },
   closeDay() {
     const dk = dayKey(), paid = paidOn(dk), bm = byMethod(paid);
@@ -360,6 +362,13 @@ const Forms = {
   },
   pay(fd) {
     const o = byId(S.orders, App.params.o); if (!o || o.status !== 'open') return;
+    if (typeof cashCfg === 'function' && cashCfg().upiRef) {
+      const m = fd.get('method'), needs = m === 'upi' || m === 'card' || (m === 'split' && (num(fd.get('s_upi')) > 0 || num(fd.get('s_card')) > 0));
+      const ref = String(fd.get('upiRef') || '').replace(/\s/g, '');
+      if (needs && !/^\d{4,12}$/.test(ref)) { App.printAfterPay = false; return formError(`Type the last 4 digits of the ${m === 'card' ? 'card slip' : 'UPI'} reference from the guest's phone / slip — it catches fake "paid" screens.`); }
+      if (needs) o.upiRef = ref; else delete o.upiRef;
+    }
+    if (o.parked) delete o.parked;
     const derr = fd.get('method') === 'comp' ? '' : discountError(fd.get('discount'), orderSubtotal(o));
     if (derr) { App.printAfterPay = false; return formError(derr); }
     const pay = readPayment(o, fd);

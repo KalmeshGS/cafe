@@ -17,7 +17,7 @@ const Views = {};
 Views.dashboard = () => {
   const today = dayKey();
   const paid = paidOn(today);
-  const sales = sum(paid, (o) => o.total);
+  const sales = round2(sum(paid, (o) => o.total) - (typeof refundsOn === 'function' ? sum(refundsOn(today), (r) => r.amount) : 0)); // refunds lower the sale
   const exp = sum(expensesOn(today), (e) => e.amount);
   const profit = sales - exp;
   const h0 = Number(S.settings.openHour ?? 8), h1 = Number(S.settings.closeHour ?? 22);
@@ -236,8 +236,11 @@ Views.billing = (p) => {
         <label class="field"><span>Customer name <em>(optional — shown with the token)</em></span><input name="custName" maxlength="24" value="${esc(sel.custName || '')}" autocomplete="off"></label>
         <p class="muted sm">${icon('receipt')} After payment the bill gets <b>token ${S.seq?.tday === dayKey() ? (Number(S.seq.token) || 0) + 1 : 1}</b> and the order goes to the kitchen with the same token.</p></div>` : ''}
       ${payOptionsHtml(sel)}
+      ${typeof upiBox === 'function' ? upiBox(sel) : ''}
+      ${typeof cashCfg === 'function' && cashCfg().upiRef ? `<label class="field upi-ref"><span>UPI / card reference — last 4 digits <em>(for ${esc(walletLabel())} / card)</em></span><input name="upiRef" inputmode="numeric" maxlength="12" autocomplete="off" value="${esc(sel.upiRef || '')}"></label>` : ''}
       <button class="btn primary block" type="submit">${icon('check')}<span>${isPrepaid(sel) ? (feat('kitchen') === 'none' ? 'Paid — give token' : 'Paid — send to kitchen') : 'Mark as paid'}</span></button>
       <div class="row-2">${btn('Print bill', 'printBill', { cls: 'ghost', ic: 'printer', data: `data-id="${sel.id}"` })}${btn('Paid & print', 'payPrint', { cls: 'ghost', ic: 'receipt' })}</div>
+      <div class="btn-row tight">${btn(sel.parked ? 'Parked' : 'Park this bill', 'parkBill', { cls: 'ghost sm', ic: 'clock', data: `data-id="${sel.id}"` })}${btn('Send on WhatsApp', 'ebillOpen', { cls: 'ghost sm', ic: 'send', data: `data-id="${sel.id}"` })}</div>
       <button type="button" class="link-btn danger-link" data-act="billCancelOpen" data-id="${sel.id}">${icon('x')} Cancel this bill</button>
     </form>`;
   } else if (sel && sel.status === 'paid') {
@@ -250,17 +253,21 @@ Views.billing = (p) => {
       <div class="line-row"><b>Total</b><b>${money(sel.total)}</b></div>
       <div class="line-row"><span>Paid by</span><b>${esc(paidByText(sel))} · ${fmtTime(sel.paidAt)}</b></div>
       ${typeof billProfitLine === 'function' ? billProfitLine(sel) : ''}
+      ${(sel.refunds || []).map((r) => `<div class="line-row neg sm"><span>Refund · ${esc(r.items)} · ${esc(r.reason)} · ${esc(r.by)}${r.approvedBy ? ` (OK ${esc(r.approvedBy)})` : ''}</span><b>−${money(r.amount)}</b></div>`).join('')}
+      ${sel.refundReq?.status === 'pending' ? `<div class="banner warn">${icon('clock')}<span>Refund ${money(sel.refundReq.amount)} waiting for approval — ${esc(sel.refundReq.reason)} (${esc(sel.refundReq.by)})</span>${['owner', 'manager'].includes(Session.role()) ? `${btn('Approve', 'refundDecide', { cls: 'primary sm', data: `data-id="${sel.id}" data-v="approved"` })}${btn('No', 'refundDecide', { cls: 'ghost sm', data: `data-id="${sel.id}" data-v="rejected"` })}` : ''}</div>` : ''}
       ${feedbackHtml(sel)}
+      <div class="btn-row tight">${btn('Send on WhatsApp', 'ebillOpen', { cls: 'ghost sm', ic: 'send', data: `data-id="${sel.id}"` })}${sel.method !== 'comp' && refundedOf(sel) < sel.total && !sel.refundReq?.status?.startsWith('pend') ? btn('Refund', 'refundOpen', { cls: 'ghost sm', ic: 'receipt', data: `data-id="${sel.id}"` }) : ''}</div>
       <div class="row-2">${btn('Print receipt', 'printReceipt', { cls: 'ghost', ic: 'printer', data: `data-id="${sel.id}"` })}${btn('Done', 'closeBill', { cls: 'primary' })}</div>
     </div>`;
   }
 
-  const openList = open.length ? open.map((o) => `<button class="list-btn ${sel && sel.id === o.id ? 'on' : ''}" data-act="selectBill" data-id="${o.id}">
-      <span><strong>${esc(orderLabel(o))}</strong><small>#${o.no} · ${pl(sum(o.items, (l) => l.qty), 'item')} · ${elapsedMin(o.createdAt)}</small></span><b>${money(orderTotals(o).total)}</b></button>`).join('')
+  const openList = open.length ? open.slice().sort((a, b) => (a.parked ? 1 : 0) - (b.parked ? 1 : 0)).map((o) => `<button class="list-btn ${sel && sel.id === o.id ? 'on' : ''} ${o.parked ? 'parked' : ''}" data-act="selectBill" data-id="${o.id}">
+      <span><strong>${o.parked ? `${icon('clock')} ` : ''}${esc(orderLabel(o))}${o.parked ? ' · parked' : ''}${o.billReq?.at ? ' · bill asked' : ''}</strong><small>#${o.no} · ${pl(sum(o.items, (l) => l.qty), 'item')} · ${elapsedMin(o.createdAt)}</small></span><b>${money(orderTotals(o).total)}</b></button>`).join('')
     : empty('No open bills. Orders from tables show up here.');
 
   const closing = S.journal[today]?.closing;
-  return `${pageHead('Billing', 'Bills', `<div class="btn-row tight">${btn('Today', 'daySheetOpen', { cls: 'ghost sm', ic: 'chart' })}${canDrawer() ? btn('Cash drawer', 'drawerOpenSheet', { cls: 'ghost sm', ic: 'cash' }) : ''}${btn('Day summary', 'daySummary', { cls: 'ghost sm', ic: 'printer' })}</div>`)}
+  return `${pageHead('Billing', 'Bills', `<div class="btn-row tight">${btn('Today', 'daySheetOpen', { cls: 'ghost sm', ic: 'chart' })}${canDrawer() ? btn('Cash drawer', 'drawerOpenSheet', { cls: 'ghost sm', ic: 'cash' }) + btn('Hand over', 'handoverOpen', { cls: 'ghost sm', ic: 'users' }) : ''}${['owner', 'manager'].includes(Session.role()) ? btn('Payments', 'cashCfgOpen', { cls: 'ghost sm', ic: 'card' }) : ''}${btn('Day summary', 'daySummary', { cls: 'ghost sm', ic: 'printer' })}</div>`)}
+    <p class="fine kbd-hint">Laptop: F2 new bill · F4 paid in cash · F6 UPI · F8 print bill</p>
   <div class="grid-2 wide-left">
     <div class="stack">
       ${bill}
@@ -552,16 +559,16 @@ function menuForm(m = {}) {
 
 /* ---------------- Receipt (print) ---------------- */
 /** Printable bill. `draft` (totals) = bill printed before payment */
-function receiptHtml(o, draft) {
+function receiptHtml(o, draft, opts = {}) {
   const st = S.settings, pm = payMethods();
   const t = draft || { sub: o.subtotal, discount: o.discount, tax: o.tax, packing: o.packingAmt || 0, service: o.serviceAmt || 0, total: o.total };
   return `<div class="receipt">
     <h2>${esc(st.name)}</h2>${st.tagline ? `<p>${esc(st.tagline)}</p>` : ''}
     ${st.gstin ? `<p>GSTIN: ${esc(st.gstin)}</p>` : ''}${st.fssai ? `<p>FSSAI: ${esc(st.fssai)}</p>` : ''}${st.taxProfile ? `<p><b>${esc(st.taxProfile.billTitle || 'Tax Invoice')}</b></p>` : ''}
-    <p>${draft ? '<b>BILL</b><br>' : '<b>RECEIPT</b><br>'}${esc(orderLabel(o))} · Bill #${o.no}<br>${new Date(draft ? Date.now() : o.paidAt).toLocaleString()}</p>
+    ${opts.dup ? '<p><b>*** DUPLICATE ***</b></p>' : ''}<p>${draft ? '<b>BILL</b><br>' : '<b>RECEIPT</b><br>'}${esc(orderLabel(o))} · Bill #${o.no}<br>${new Date(draft ? Date.now() : o.paidAt).toLocaleString()}</p>
     ${o.token && !draft ? `<div class="r-token"><small>TOKEN</small><b>${esc(o.token)}</b>${o.parcel ? '<small>PARCEL</small>' : ''}${o.custName ? `<small>${esc(o.custName)}</small>` : ''}</div><p>Please collect your order when this token is called.</p>` : ''}<hr>
     ${o.items.map((l) => `<div class="r"><span>${esc(l.name)} × ${l.qty}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}<hr>
     ${billRows(t, st).map(([k, v]) => `<div class="r"><span>${esc(k)}</span><span>${money(v, true)}</span></div>`).join('')}
     <div class="r b"><span>Total</span><span>${money(t.total)}</span></div>
-    <p>${draft ? 'Payment pending' : `Paid by ${esc(paidByText(o))}`}</p><hr><p>${esc(st.footer || 'Thank you, visit again!')}</p></div>`;
+    <p>${draft ? 'Payment pending' : `Paid by ${esc(paidByText(o))}`}</p><hr><p>${esc(st.footer || 'Thank you, visit again!')}</p>${draft && typeof upiLink === 'function' && upiLink(o, roundShown(draft.total)) && qrCache[upiLink(o, roundShown(draft.total))] ? `<div class="r-qr">${qrCache[upiLink(o, roundShown(draft.total))]}<p>Scan to pay ${money(roundShown(draft.total))}</p></div>` : ''}</div>`;
 }

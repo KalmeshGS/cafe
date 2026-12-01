@@ -132,7 +132,8 @@ Views.reports = () => {
   const rep = App.ui.rep, R = periodRange(rep);
   ensureRange(R); // loads older records once, then re-renders
   const paid = paidInRange(R), exps = expensesInRange(R);
-  const sales = sum(paid, (o) => o.total), spend = sum(exps, (e) => e.amount), profit = sales - spend;
+  const refunds = sum(S.orders.flatMap((o) => (o.refunds || []).filter((x) => inR(dayKey(x.at), R))), (x) => x.amount);
+  const sales = round2(sum(paid, (o) => o.total) - refunds), spend = sum(exps, (e) => e.amount), profit = sales - spend; // refunds lower the sale
   // the period before, for a quick comparison
   const P = periodRange(shiftPeriod(rep, -1));
   const prevSales = sum(paidInRange(P), (o) => o.total);
