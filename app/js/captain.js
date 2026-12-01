@@ -48,6 +48,8 @@ const areaKey = (a) => (a && (a.id || a.name)) || 'main';
 function floorPlan() { const f = S.floor; return f && f.day === dayKey() ? f : { day: dayKey(), area: {}, table: {} }; }
 /** Who looks after a table today → { id, name } or null */
 function waiterOf(t) {
+  const ho = openOrders().find((o) => o.table === t && o.handedTo?.id); // handed over at shift end
+  if (ho) return { id: ho.handedTo.id, name: ho.handedTo.name };
   const f = floorPlan(); const id = (f.table || {})[t] || (f.area || {})[areaKey(areaOf(t))];
   if (!id) return null;
   return { id, name: (S.duty || {})[id]?.name || (S.team?.people || []).find((p) => p.id === id)?.name || 'Waiter' };

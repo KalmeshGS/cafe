@@ -58,6 +58,7 @@ const SPEC = [
   { key: 'taskLog', kind: 'map', coll: 'taskLog', read: ALL_ROLES, write: ALL_ROLES, days: 40 },
   { key: 'guides', kind: 'items', coll: 'guides', read: ALL_ROLES, write: ['owner', 'manager'] },
   { key: 'guideReads', kind: 'map', coll: 'guideReads', read: ALL_ROLES, write: ALL_ROLES },
+  { key: 'temps', kind: 'map', coll: 'temps', read: ['owner', 'manager', 'kitchen', 'captain'], write: ['owner', 'manager', 'kitchen', 'captain'], days: 40 }, // fridge / freezer log (+ 'units')
   { key: 'waitlist', kind: 'items', coll: 'waitlist', read: FLOOR_ROLES, write: FLOOR_ROLES, since: { field: 'date', days: 2 } },
   { key: 'checks', kind: 'map', coll: 'checks', read: [...FLOOR_ROLES, 'housekeeping'], write: [...FLOOR_ROLES, 'housekeeping'], days: 7 },
   { key: 'notices', kind: 'items', coll: 'notices', read: ALL_ROLES, write: ['owner', 'manager'], since: { field: 'at', days: 30, num: true } },
@@ -67,7 +68,7 @@ const SPEC = [
   // Leakage check: everyone adds events, only the owner / manager can read them
   { key: 'audit', kind: 'items', coll: 'audit', read: ['owner', 'manager'], write: ALL_ROLES, since: { field: 'date', days: WINDOW_DAYS } },
 ];
-const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads']; // need the v3.3 security rules
+const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads', 'temps']; // need the v3.3 security rules
 
 /* ---------------- small helpers ---------------- */
 function canon(v) { // JSON with sorted keys, so the same data always gives the same text

@@ -104,7 +104,7 @@ function currentOrder(p) {
 /** Tickets the kitchen marked ready: a waiter sees their own, others see all */
 function readyCard() {
   const me = Session.user(); if (!me) return '';
-  const list = S.kots.filter((k) => k.status === 'ready' && (me.role !== 'waiter' || !k.byId || k.byId === me.id));
+  const list = S.kots.filter((k) => k.status === 'ready' && (me.role !== 'waiter' || kotMine(k, me)));
   const alertsOff = 'Notification' in window && Notification.permission === 'default';
   if (!list.length) return alertsOff ? `<div class="banner info">${icon('alert')}<span>Get an alert when food is ready to serve.</span>${btn('Turn on alerts', 'enableAlerts', { cls: 'primary sm' })}</div>` : '';
   return `<section class="card ready-card">
@@ -155,11 +155,12 @@ function orderEditor(p) {
       <h2>${esc(o && o.table === 'Takeaway' ? `Takeaway #${o.no}` : /^T\d+$/.test(o ? o.table : label) ? 'Table ' + (o ? o.table : label).slice(1) : (o ? o.table : label))}${o?.joined?.length ? ` <small class="muted">+ ${esc(o.joined.join(', '))}</small>` : ''}</h2>
       ${parts.length > 1 ? `<div class="chip-row bill-parts">${parts.map((x) => `<a class="chip ${x.id === o.id ? 'on' : ''}" href="#/orders?o=${x.id}">Bill ${x.part || 1} · ${money(orderSubtotal(x))}</a>`).join('')}</div>` : ''}
       ${!prepaid ? `<div class="seg hold-seg" role="group" aria-label="New items"><button type="button" class="seg-btn" data-act="holdMode" data-v="0" aria-pressed="${!App.ui.holdNext}"><span>Next items: send</span></button><button type="button" class="seg-btn" data-act="holdMode" data-v="1" aria-pressed="${!!App.ui.holdNext}"><span>Hold (next course)</span></button></div>` : ''}
+      ${o && o.table !== 'Takeaway' && !prepaid ? `<div class="covers-row"><small class="muted">Guests</small><button type="button" class="icon-btn sm" data-act="covers" data-d="-1" aria-label="Fewer guests">${icon('minus')}</button><b>${Number(o.covers) || '—'}</b><button type="button" class="icon-btn sm" data-act="covers" data-d="1" aria-label="More guests">${icon('plus')}</button><small class="muted">· seated ${elapsedMin(o.createdAt)}</small></div>` : ''}
       <div class="ticket-lines">
       ${lines.length ? lines.map((l) => {
         const st = lineState(o, l);
         return `<div class="tline ${st.locked >= l.qty ? 'locked' : ''}">
-          <div class="tl-main"><strong>${esc(l.name)}</strong>
+          <div class="tl-main"><strong>${l.seat ? `<em class="seat-tag">S${l.seat}</em> ` : ''}${esc(l.name)}</strong>
             <small>${money(l.price)} × ${l.qty}${st.unsent && l.hold ? ` <em class="held">${icon('clock')} ${st.unsent} held for later</em>` : st.unsent ? ` <em class="new">+${st.unsent} not sent</em>` : ''}${st.queued ? ` <em class="queued">${st.queued} in kitchen queue · can change</em>` : ''}${st.locked ? ` <em class="lockd">${icon('lock')} ${st.locked} cooking</em>` : ''}</small>
             ${l.note ? `<span class="tnote">${esc(l.note)}</span>` : ''}
             ${st.locked ? '' : `<button class="link-btn" data-act="lineNote" data-id="${l.id}">${l.note ? 'Edit instructions' : '+ Cooking instructions'}</button>`}
@@ -170,6 +171,7 @@ function orderEditor(p) {
         </div>`;
       }).join('') : `<p class="muted">Tap items on the menu to add them.</p>`}
       </div>
+      ${suggestHtml(o)}
       <div class="line-row total"><span>Subtotal</span><b>${money(sub)}</b></div>
       ${prepaid ? `<p class="muted sm prepaid-note">${icon('receipt')} Pay first: the token number is printed on the bill and the same token goes to the kitchen.</p>` : ''}
       <div class="ticket-actions">
@@ -177,7 +179,8 @@ function orderEditor(p) {
           ? `<button class="btn primary block" data-act="payFirst" ${o && lines.length ? '' : 'disabled'}>${icon('receipt')}<span>${can('billing') ? 'Take payment & get token' : 'Send to counter for payment'}</span></button>`
           : `<button class="btn primary block" data-act="sendKitchen" ${unsent ? '' : 'disabled'}>${icon(unsent ? 'send' : 'check')}<span>${unsent ? `Send to kitchen (${unsent})` : o && lines.length ? (held ? 'Nothing else to send now' : 'Sent to kitchen') : 'Send to kitchen'}</span></button>
         ${held ? `<button class="btn block fire-btn" data-act="fireHeld">${icon('flame')}<span>Fire held items (${held}) — next course</span></button>` : ''}
-        ${o && lines.length && sum(lines, (l) => l.qty) > 1 && ORDER_TAKERS.includes(Session.role()) ? btn('Split bill', 'splitOpen', { cls: 'ghost block', ic: 'receipt', data: `data-id="${o.id}"` }) : ''}
+        ${o && lines.length && sum(lines, (l) => l.qty) > 1 && ORDER_TAKERS.includes(Session.role()) ? `<div class="row-2">${btn('Split bill', 'splitOpen', { cls: 'ghost', ic: 'receipt', data: `data-id="${o.id}"` })}</div>` : ''}
+        ${o && S.kots.some((k) => k.orderId === o.id) && !prepaid ? `<div class="row-2">${btn(o.rush ? 'Rushed ✓ (undo)' : 'Rush this table', 'rushTable', { cls: o.rush ? 'ghost rush-on' : 'ghost', ic: 'alert' })}${btn('Same again', 'sameAgain', { cls: 'ghost', ic: 'plus' })}</div>` : ''}
         ${o && lines.length && ORDER_TAKERS.includes(Session.role()) ? `<div class="row-2">${btn(o.guest?.name ? `Guest: ${o.guest.name}` : 'Guest details', 'guestOpen', { cls: 'ghost', ic: 'users', data: `data-id="${o.id}"` })}${btn(isApprover() ? 'Give discount' : 'Ask for discount', 'discAskOpen', { cls: 'ghost', ic: 'key', data: `data-id="${o.id}"` })}</div>` : ''}
         ${o?.discReq ? `<p class="sm disc-st ${o.discReq.status}">${o.discReq.status === 'pending' ? `${icon('clock')} Waiting for approval: ${esc(o.discReq.what)}` : o.discReq.status === 'approved' ? `${icon('check')} Approved: ${esc(o.discReq.what)} (${money(o.discReq.amount)} off)${o.discReq.decidedBy ? ` by ${esc(o.discReq.decidedBy)}` : ''}` : `${icon('x')} Not approved: ${esc(o.discReq.what)}`}</p>` : ''}
         ${o && can('billing') && lines.length ? btn('Go to bill', 'toBill', { cls: 'ghost block', ic: 'receipt', data: `data-id="${o.id}"` }) : ''}
@@ -193,13 +196,14 @@ function orderEditor(p) {
 
 /* ---------------- Kitchen screen ---------------- */
 Views.kitchen = () => {
-  const active = S.kots.filter((k) => k.status !== 'served').sort((a, b) => a.createdAt - b.createdAt);
+  const rushed = (k) => !!byId(S.orders, k.orderId)?.rush;
+  const active = S.kots.filter((k) => k.status !== 'served').sort((a, b) => (rushed(b) ? 1 : 0) - (rushed(a) ? 1 : 0) || a.createdAt - b.createdAt);
   const col = (status, title, next) => {
     const list = active.filter((k) => k.status === status);
     return `<section class="k-col"><div class="k-col-h"><span>${esc(title)}</span><b>${list.length}</b></div>
-      ${list.length ? list.map((k) => `<article class="kot card ${status}">
+      ${list.length ? list.map((k) => `<article class="kot card ${status} ${rushed(k) ? 'rush' : ''}">${rushed(k) ? `<p class="rush-tag">${icon('alert')} RUSH — ${esc(byId(S.orders, k.orderId).rush.by || '')}</p>` : ''}
         <div class="kot-h"><strong>${k.token ? `<span class="tok">Token ${esc(k.token)}</span>` : esc(k.table === 'Takeaway' ? 'TA #' + k.no : k.table)}</strong>${k.parcel ? '<span class="badge">Parcel</span>' : ''}${k.custName ? `<small class="muted">${esc(k.custName)}</small>` : ''}${status === 'new' ? (k.changedAt ? '<span class="badge changed">Changed</span>' : '<span class="badge warm">New</span>') : `<small class="muted">#${k.no}</small>`}</div>
-        <ul>${k.items.map((i) => `<li><b>${i.qty}×</b> ${esc(i.name)}${i.note ? `<span class="knote ${hasAllergy(i.note) ? 'allergy' : ''}">${hasAllergy(i.note) ? '⚠ ' : ''}${esc(i.note)}</span>` : ''}</li>`).join('')}</ul>
+        <ul>${k.items.map((i) => `<li>${i.seat ? `<em class="seat-tag">S${i.seat}</em> ` : ''}<b>${i.qty}×</b> ${esc(i.name)}${i.note ? `<span class="knote ${hasAllergy(i.note) ? 'allergy' : ''}">${hasAllergy(i.note) ? '⚠ ' : ''}${esc(i.note)}</span>` : ''}</li>`).join('')}</ul>
         <div class="kot-f"><span class="timer" data-since="${k.createdAt}">${icon('clock')}<span>${elapsed(k.createdAt)}</span></span>
         ${status === 'ready' && typeof canFoodFate === 'function' && canFoodFate() ? `<button class="link-btn" data-act="kotUnclaimed" data-id="${k.id}">Not collected</button>` : ''}<button class="btn ${status === 'ready' ? 'ghost' : 'primary'} sm" data-act="kotNext" data-id="${k.id}">${esc(status === 'ready' && k.token ? 'Collected' : next)}</button></div>
       </article>`).join('') : `<p class="muted k-empty">—</p>`}</section>`;

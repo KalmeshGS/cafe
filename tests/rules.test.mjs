@@ -150,6 +150,8 @@ await each('refund a paid bill (or ask for approval)', ['owner', 'manager', 'cas
 await each('refund AND change the total', ['owner'], (db) => updateDoc(ref(db, 'orders', 'o_paid'), { refunds: [{ at: now, amount: 10 }], total: 1 }));
 await each('pay by UPI with a reference', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'orders', 'o_open'), paid('o_open', 'upi', { upiRef: '4821' })));
 
+await each('record fridge temperatures', ['owner', 'manager', 'kitchen', 'captain'], (db) => setDoc(ref(db, 'temps', '2026-12-01'), { entries: [{ unit: 'Fridge', t: 4, by: 'x', at: now }] }));
+
 await env.cleanup();
 const byLabel = {};
 results.forEach((r) => { const label = r.slice(23).split(' — ')[0]; (byLabel[label] = byLabel[label] || []).push(r.startsWith('ok') ? '✓' : '✗'); });

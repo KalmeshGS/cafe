@@ -134,8 +134,9 @@ const Actions = {
     if (o.status !== 'open') return toast('This bill is already paid');
     // Same item without special instructions → just one more; items with instructions stay separate lines
     const hold = !!App.ui.holdNext;
-    const l = o.items.find((x) => x.menuId === m.id && !x.note && !!x.hold === hold && (!hold || x.sent === 0));
-    if (l) l.qty += 1; else o.items.push({ id: uid('l'), menuId: m.id, name: m.name, price: m.price, qty: 1, sent: 0, note: '', ...(hold ? { hold: true } : {}) });
+    const seat = typeof seatOf === 'function' ? seatOf() : 0;
+    const l = o.items.find((x) => x.menuId === m.id && !x.note && !!x.hold === hold && (!hold || x.sent === 0) && (Number(x.seat) || 0) === seat);
+    if (l) l.qty += 1; else o.items.push({ id: uid('l'), menuId: m.id, name: m.name, price: m.price, qty: 1, sent: 0, note: '', ...(hold ? { hold: true } : {}), ...(seat ? { seat } : {}) });
     save();
   },
   incLine(el) { const r = line(el.dataset.id); if (r?.l) { r.l.qty += 1; save(); } },
@@ -180,11 +181,11 @@ const Actions = {
       lines.forEach((l) => {
         const add = l.qty - l.sent;
         const it = waiting.items.find((i) => i.lineId === l.id);
-        if (it) { it.qty += add; it.note = l.note || ''; } else waiting.items.push({ lineId: l.id, menuId: l.menuId, name: l.name, qty: add, note: l.note || '' });
+        if (it) { it.qty += add; it.note = l.note || ''; } else waiting.items.push({ lineId: l.id, menuId: l.menuId, name: l.name, qty: add, note: l.note || '', ...(l.seat ? { seat: l.seat } : {}) });
       });
       kotTouch(waiting);
     } else {
-      S.kots.push({ id: uid('k'), orderId: o.id, table: o.table, no: o.no, items: lines.map((l) => ({ lineId: l.id, menuId: l.menuId, name: l.name, qty: l.qty - l.sent, note: l.note || '' })), status: 'new', createdAt: Date.now(), updatedAt: Date.now(), byId: me?.id || o.byId || null, by: me?.name || '' });
+      S.kots.push({ id: uid('k'), orderId: o.id, table: o.table, no: o.no, items: lines.map((l) => ({ lineId: l.id, menuId: l.menuId, name: l.name, qty: l.qty - l.sent, note: l.note || '', ...(l.seat ? { seat: l.seat } : {}) })), status: 'new', createdAt: Date.now(), updatedAt: Date.now(), byId: me?.id || o.byId || null, by: me?.name || '' });
     }
     o.items.forEach((l) => { if (!l.hold) l.sent = l.qty; });
     const held = sum(o.items.filter((l) => l.hold), (l) => l.qty - l.sent);
@@ -581,7 +582,7 @@ function checkReady() {
   const prev = App.kotSeen;
   App.kotSeen = Object.fromEntries(S.kots.map((k) => [k.id, k.status]));
   if (!prev) return;
-  const mine = S.kots.filter((k) => k.status === 'ready' && prev[k.id] && prev[k.id] !== 'ready' && (k.byId ? k.byId === me.id : me.role === 'waiter'));
+  const mine = S.kots.filter((k) => k.status === 'ready' && prev[k.id] && prev[k.id] !== 'ready' && kotMine(k, me));
   if (mine.length) notifyReady(mine);
 }
 function notifyReady(list) {
