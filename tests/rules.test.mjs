@@ -152,6 +152,11 @@ await each('pay by UPI with a reference', ['owner', 'manager', 'cashier'], (db) 
 
 await each('record fridge temperatures', ['owner', 'manager', 'kitchen', 'captain'], (db) => setDoc(ref(db, 'temps', '2026-12-01'), { entries: [{ unit: 'Fridge', t: 4, by: 'x', at: now }] }));
 
+await each('log the washroom / sanitising', ALL, (db) => setDoc(ref(db, 'hk', '2026-12-01'), { washroom: [{ by: 'x', at: now }] }));
+await each('record a cleaned table', ALL, (db) => setDoc(ref(db, 'cleanLog', 'cl1'), { id: 'cl1', table: 'T1', dirtyAt: now - 6e5, cleanedAt: now, by: 'x' }));
+await each('ask for cleaning supplies', ALL, (db) => setDoc(ref(db, 'supplyReq', 'sp1'), { id: 'sp1', item: 'Floor cleaner', status: 'open', at: now }));
+await each('record lost & found', ALL, (db) => setDoc(ref(db, 'lostFound', 'lf1'), { id: 'lf1', what: 'Umbrella', status: 'found', at: now }));
+
 await env.cleanup();
 const byLabel = {};
 results.forEach((r) => { const label = r.slice(23).split(' — ')[0]; (byLabel[label] = byLabel[label] || []).push(r.startsWith('ok') ? '✓' : '✗'); });

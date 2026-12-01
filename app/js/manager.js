@@ -234,11 +234,13 @@ function mgrToolsHtml() {
 function issuesCard() {
   if (!isMgr()) return '';
   const r = openRepairs(), i = openIncidents(), l = pendingLeaves();
-  if (!r.length && !i.length && !l.length) return '';
+  const hk = typeof hkMgrHtml === 'function' ? hkMgrHtml() : '';
+  if (!r.length && !i.length && !l.length && !hk) return '';
   return `<section class="card issues-card"><div class="card-head">${eyebrow('Team & place')}${btn('Open', 'issuesOpen', { cls: 'ghost sm' })}</div>
     ${l.length ? `<button class="list-btn" data-act="leaveAdminOpen"><span><strong>${pl(l.length, 'leave request')} waiting</strong><small>${l.map((x) => esc(x.name)).join(', ')}</small></span></button>` : ''}
     ${r.length ? `<button class="list-btn" data-act="issuesOpen"><span><strong>${pl(r.length, 'repair')} open</strong><small>${r.slice(0, 3).map((x) => esc(x.what)).join(' · ')}</small></span></button>` : ''}
     ${i.length ? `<button class="list-btn" data-act="issuesOpen"><span><strong>${pl(i.length, 'complaint')} open</strong><small>${i.slice(0, 2).map((x) => esc(x.text.slice(0, 50))).join(' · ')}</small></span></button>` : ''}
+    ${hk}
   </section>`;
 }
 /** Alerts: manager on new leave / repair / complaint; staff on leave answer and today's shift */

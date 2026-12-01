@@ -67,7 +67,7 @@ function render() {
   const role = Session.role();
   if (!role) { root.innerHTML = Session.locked && Session.account() ? Views.lockScreen() : Views.login(); return; }
   setTimeout(() => { if (typeof fillUpiQr === 'function' && document.getElementById('upi-qr')) fillUpiQr(); }, 0);
-  checkReady(); checkNotices(); checkDuty(); checkBillReq(); checkApprovals(); syncTeam(); checkOwnerAlerts(); checkTeamAlerts();
+  checkReady(); checkNotices(); checkDuty(); checkBillReq(); checkApprovals(); syncTeam(); checkOwnerAlerts(); checkTeamAlerts(); checkHk();
   if ((App.setup.mode === 'later' || App.setup.mode === 'profile') && App.setup.step > 0 && role === 'owner') { root.innerHTML = Views.setup(); return; }
   let { view, params } = parseHash();
   const allowed = viewsFor(role).concat('inbox', canTokens() ? ['tokens'] : []); // everyone has the notifications inbox
