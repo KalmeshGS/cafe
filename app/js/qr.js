@@ -249,11 +249,11 @@ async function qrListWait(w) {
   const entry = { id: uid('w'), qid: w.id, name: String(w.name || 'Guest').slice(0, 30), guests: Number(w.n) || 1, phone: w.ph || '', quote: 0, note: 'Joined by QR', status: 'waiting', at: w.at || Date.now(), date: dayKey(), by: 'QR' };
   S.waitlist = S.waitlist || [];
   if (S.waitlist.some((x) => x.qid === w.id)) { w._busy = false; return; }
-  if (qrLocal()) { w.st = 'listed'; S.waitlist.push(entry); save(); w._busy = false; return; }
+  if (qrLocal()) { w.st = 'listed'; S.waitlist.push(entry); save(); w._busy = false; qrAlerts(); return; }
   S.waitlist.push(entry);
   const ok = await Cloud.pushWith([['update', qrRef('qrWait', w.id), { st: 'listed', upd: Date.now() }]]);
   if (ok) w.st = 'listed'; else S.waitlist = S.waitlist.filter((x) => x !== entry);
-  w._busy = false; render();
+  w._busy = false; qrAlerts(); render();
 }
 async function qrLinkGuest(q) {
   q._ct = true;
@@ -271,12 +271,15 @@ const qrNeedPay = () => (S.qrOrders || []).filter((q) => q.os === 'placed' && (q
 const qrNeedAccept = () => (S.qrOrders || []).filter((q) => q.os === 'await' && now24(q));
 const now24 = (q) => Date.now() - q.at < 12 * 3600e3;
 const qrOpenCalls = () => (S.qrCalls || []).filter((c) => c.st === 'open' && Date.now() - c.at < 6 * 3600e3);
+const qrDoorWaiting = () => (S.waitlist || []).filter((w) => w.qid && w.status === 'waiting' && w.date === dayKey());
+const qrNewTableOrders = () => (S.qrOrders || []).filter((q) => q.os === 'released' && qrPostpaid(q.mode) && Date.now() - (q.upd || q.at) < 15 * 60000);
 const qrOpenPays = () => (S.qrPays || []).filter((y) => y.st === 'claimed' && Date.now() - y.at < 12 * 3600e3);
 function qrTodoCount() {
   const r = qrRole(); let n = 0;
   if (QR_BILLING.includes(r)) n += qrNeedPay().length + qrOpenPays().length;
   if (qrCanAccept()) n += qrNeedAccept().length;
   if (['owner', 'manager', 'captain', 'waiter'].includes(r)) n += qrOpenCalls().length;
+  if (QR_FLOOR.includes(r)) n += qrDoorWaiting().length;
   else if (r === 'cashier') n += qrOpenCalls().filter((c) => c.type === 'bill').length;
   return n;
 }
@@ -299,8 +302,11 @@ function qrAlerts() {
   }
   if (qrCanAccept()) qrNeedAccept().filter(qrForMe).forEach((q) => keys.push([`a:${q.id}`, `${q.lbl} wants to order`, `${(q.items || []).length} items — go to the table, ask for the code`]));
   qrOpenCalls().filter((c) => ['owner', 'manager', 'captain', 'waiter'].includes(r) || (r === 'cashier' && c.type === 'bill'))
-    .filter((c) => r !== 'manager' && r !== 'owner' ? true : Date.now() - c.at > 3 * 60000)
     .forEach((c) => keys.push([`c:${c.id}`, `${c.lbl}: ${QR_CALLS[c.type] || c.type}`, 'From the guest\'s phone']));
+  // guests who joined the waitlist at the door
+  if (QR_FLOOR.includes(r)) qrDoorWaiting().forEach((w) => keys.push([`w:${w.id}`, `${w.name} (${pl(w.guests, 'guest')}) joined the waitlist`, 'At the entrance — seat them when a table is free']));
+  // table orders from guests' phones that went straight to the kitchen
+  if (['owner', 'manager', 'captain', 'waiter'].includes(r)) qrNewTableOrders().forEach((q) => keys.push([`r:${q.id}`, `📱 ${q.lbl} ordered from their phone`, (q.items || []).map((i) => `${i.q}× ${i.n}`).join(', ')]));
   const prev = App.qrSeen; App.qrSeen = new Set(keys.map((k) => k[0]));
   if (!prev) return;
   const fresh = keys.filter(([k]) => !prev.has(k));
@@ -317,6 +323,8 @@ if (typeof notifications === 'function') {
     const r = qrRole();
     if (QR_BILLING.includes(r)) qrNeedPay().forEach((q) => extra.push({ id: `qr:p:${q.id}:${q.ps}`, type: 'bill', ic: 'phone', at: q.at, link: '#/qr', title: q.ps === 'claimed' ? `UPI to check · ${money(q.total)} · ${q.lbl}` : `QR order waiting for payment · ${q.lbl}`, body: `Code ${q.code} · ${(q.items || []).map((i) => `${i.q}× ${i.n}`).join(', ')}` }));
     if (qrCanAccept()) qrNeedAccept().forEach((q) => extra.push({ id: `qr:a:${q.id}`, type: 'kitchen', ic: 'phone', at: q.at, link: '#/qr', title: `${q.lbl} wants to order`, body: 'Go to the table and ask for the 4-digit code on their phone.' }));
+    if (QR_FLOOR.includes(r)) qrDoorWaiting().forEach((w) => extra.push({ id: `qr:w:${w.id}`, type: 'res', ic: 'users', at: w.at, link: '#/qr', title: `${w.name} (${pl(w.guests, 'guest')}) joined the waitlist`, body: `At the entrance${w.phone ? ` · ${w.phone}` : ''} — seat them when a table is free` }));
+    if (['owner', 'manager', 'captain', 'waiter'].includes(r)) qrNewTableOrders().forEach((q) => extra.push({ id: `qr:r:${q.id}`, type: 'kitchen', ic: 'phone', at: q.upd || q.at, link: '#/qr', title: `📱 ${q.lbl} ordered from their phone`, body: (q.items || []).map((i) => `${i.q}× ${i.n}`).join(', ') }));
     if (QR_FLOOR.includes(r)) qrOpenCalls().forEach((c) => extra.push({ id: `qr:c:${c.id}`, type: 'bill', ic: 'phone', at: c.at, link: '#/qr', title: `${c.lbl}: ${QR_CALLS[c.type] || c.type}`, body: 'From the guest\'s phone' }));
     if (r === 'owner') (S.qrOrders || []).filter((q) => q.fb && q.fb.s <= 2 && Date.now() - q.at < 3 * 864e5).forEach((q) => extra.push({ id: `qr:f:${q.id}`, type: 'alert', ic: 'star', at: q.upd || q.at, link: '#/qr?tab=report', title: `${q.fb.s}★ from a QR customer · ${q.lbl}`, body: q.fb.t || 'No comment' }));
     const read = readSet();
