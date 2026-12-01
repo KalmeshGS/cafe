@@ -35,10 +35,13 @@ const qrCid = () => (qrLocal() ? 'local' : Cloud.cid);
 const qrCfg = () => ({
   on: false, paused: false, codeOn: false, locOn: false, upiOn: false, cashierAccept: false, every: false, strict: true,
   phone: { table: 'req', counter: 'opt' }, maxValue: 3000, maxItems: 30, holdMin: 15, pickupOn: true, langs: ['en', 'kn', 'hi'],
-  hideCats: [], staffCats: [], geo: null, ...(S.qrCfg || {}),
+  hideCats: [], staffCats: [], ageCats: null, minAge: 18, geo: null, ...(S.qrCfg || {}),
   // pay-at-end tables: 'none' = straight to the kitchen (no waiter needed), 'first' = staff check the first order, 'every'
   check: S.qrCfg?.check || (S.qrCfg?.every ? 'every' : 'none'),
 });
+/** Menu categories where the guest must confirm their age (alcohol). Until the owner picks, guessed from the names. */
+const QR_ALCO = /beer|wine|whisk|liquor|alcohol|spirit|cocktail|\brum\b|vodka|\bgin\b|brandy|tequila|\bbar\b|pub|draught|ale|toddy|arrack|breezer/i;
+const qrAgeCats = () => { const c = qrCfg(); return Array.isArray(c.ageCats) ? c.ageCats : [...new Set(S.menu.map((m) => m.cat))].filter((k) => QR_ALCO.test(k) || S.menu.some((m) => m.cat === k && QR_ALCO.test(m.name))); };
 const payCfg = () => ({ vpa: '', pn: '', bank: '', ok: false, acct: 'merchant', ...(S.payCfg || {}) });
 const qrDay = () => ({ openMs: 0, closeMs: 0, ...(S.qrDayDoc || {}) });
 const qrIsOpen = () => { const d = qrDay(); return d.openMs > 0 && Date.now() < d.openMs + 20 * 3600e3 && d.closeMs <= d.openMs; };
@@ -127,7 +130,7 @@ async function qrRelease(q, how = {}) {
   if (qrPrepaid(q.mode)) {
     const parcel = !!q.parcel || q.mode === 'take';
     const table = q.mode === 'tpre' && p.table ? p.table : parcel ? 'Takeaway' : 'Counter';
-    o = { id: uid('o'), no: nextBillNo(), table, items: lines.map((l) => ({ id: uid('l'), menuId: l.menuId, name: l.name, price: l.price, qty: l.qty, sent: 0, note: l.note, qr: true })),
+    o = { id: uid('o'), no: nextBillNo(), table, items: lines.map((l) => ({ id: uid('l'), menuId: l.menuId, name: l.name, price: l.price, qty: l.qty, sent: 0, note: l.note, qr: true })), ...(q.adult ? { adult: true } : {}),
       status: 'open', createdAt: now, by: `QR · ${q.name || 'guest'}`, byId: me.id, channel: 'qr', qrId: q.id, parcel, ...(q.name ? { custName: q.name.slice(0, 24) } : {}), ...(q.pick ? { pickAt: q.pick } : {}) };
     S.orders.push(o);
     const t = orderTotals(o, 0);
@@ -142,6 +145,7 @@ async function qrRelease(q, how = {}) {
     const table = qrTableOf(p) || q.lbl;
     o = typeof orderAt === 'function' ? orderAt(table) : null;
     if (!o) { o = { id: uid('o'), no: nextBillNo(), table, items: [], status: 'open', createdAt: now, by: 'QR', byId: me.id, channel: 'qr' }; S.orders.push(o); }
+    if (q.adult) o.adult = true;
     const add = [];
     lines.forEach((l) => {
       const same = o.items.find((x) => x.menuId === l.menuId && !x.note && !l.note && !x.hold);
@@ -411,7 +415,7 @@ function qrLiveView() {
   parts.push(`<section class="card">${eyebrow(`Self-orders from guests' phones today · ${mine.length}`)}
     ${Object.entries(byPlace).map(([lbl, qs]) => { const t = qrTableOf(qrPlaceByPid(qs[0].p)); const o = t ? orderAt(t) : null; return `<div class="qr-card">
       <div class="line-row"><span><b>${esc(lbl)}</b><small class="muted"> · ${pl(qs.length, 'order')} from phones${o ? ` · running bill ${money(orderTotals(o).total)}${qrPhonePaid(o) ? ` · ${money(qrPhonePaid(o))} paid on phones` : ''}` : ''}</small></span>${o && can('billing') ? btn('Bill', 'toBill', { cls: 'ghost sm', data: `data-id="${o.id}"` }) : ''}</div>
-      ${qs.map((q) => `<div class="line-row sm"><span>📱 ${fmtTime(q.at)}${q.tok ? ` · <b>Token ${esc(q.tok)}</b>` : ''}${q.name ? ` · ${esc(q.name)}` : ''} · ${(q.items || []).map((i) => `${i.q}× ${esc(i.n)}`).join(', ')}</span><small class="muted">${esc(word(q))}</small></div>`).join('')}</div>`; }).join('') || '<p class="muted sm">No self-orders yet today. They appear here as soon as a guest orders from a table / counter QR.</p>'}</section>`);
+      ${qs.map((q) => `<div class="line-row sm"><span>📱 ${fmtTime(q.at)}${q.tok ? ` · <b>Token ${esc(q.tok)}</b>` : ''}${q.name ? ` · ${esc(q.name)}` : ''}${q.adult ? ' · 🔞 18+' : ''} · ${(q.items || []).map((i) => `${i.q}× ${esc(i.n)}`).join(', ')}</span><small class="muted">${esc(word(q))}</small></div>`).join('')}</div>`; }).join('') || '<p class="muted sm">No self-orders yet today. They appear here as soon as a guest orders from a table / counter QR.</p>'}</section>`);
   return parts.join('');
 }
 const qrKitchenWord = (s) => ({ new: 'waiting in kitchen', cooking: 'cooking', ready: 'ready', served: 'served / collected', none: 'no kitchen' }[s] || '—');
@@ -422,7 +426,7 @@ function qrItemsHtml(q) {
 function qrAcceptCard(q) {
   const late = Date.now() - q.at > 5 * 60000;
   return `<div class="qr-card ${late ? 'late' : ''}">
-    <div class="line-row"><span><b>${esc(q.lbl)}</b>${q.name ? ` · ${esc(q.name)}` : ''}<small class="muted"> · ${qrAge(q.at)}${late ? ' · waiting long!' : ''}</small></span></div>
+    <div class="line-row"><span><b>${esc(q.lbl)}</b>${q.name ? ` · ${esc(q.name)}` : ''}${q.adult ? ' <em class="qr-tag">🔞 18+</em>' : ''}<small class="muted"> · ${qrAge(q.at)}${late ? ' · waiting long!' : ''}</small></span></div>
     ${qrItemsHtml(q)}
     ${qrCanAccept() ? `<form class="qr-acc" data-form="qrAccept" autocomplete="off"><input type="hidden" name="id" value="${q.id}">
       <input name="code" inputmode="numeric" maxlength="4" required placeholder="Code on their phone" aria-label="Code shown on the guest's phone">
@@ -435,7 +439,7 @@ function qrPayCard(q) {
   const diff = Math.abs(roundShown(t.total) - roundShown(q.total)) > 0.5;
   const claimed = q.ps === 'claimed';
   return `<div class="qr-card ${claimed ? 'claim' : ''}" id="qr-${q.id}">
-    <div class="line-row"><span><b class="qr-code">${esc(q.code)}</b> ${esc(q.lbl)}${q.name ? ` · ${esc(q.name)}` : ''}${q.parcel ? ' · Parcel' : ''}${q.pick ? ` · pickup ${esc(fmtTime(q.pick))}` : ''}<small class="muted"> · ${qrAge(q.at)}</small></span><b>${money(roundShown(t.total))}</b></div>
+    <div class="line-row"><span><b class="qr-code">${esc(q.code)}</b> ${esc(q.lbl)}${q.name ? ` · ${esc(q.name)}` : ''}${q.adult ? ' · <em class="qr-tag">🔞 18+ confirmed</em>' : ''}${q.parcel ? ' · Parcel' : ''}${q.pick ? ` · pickup ${esc(fmtTime(q.pick))}` : ''}<small class="muted"> · ${qrAge(q.at)}</small></span><b>${money(roundShown(t.total))}</b></div>
     ${qrItemsHtml(q)}
     ${diff ? `<p class="neg sm">${icon('alert')} The guest's phone showed ${money(q.total)} — prices changed. Take ${money(roundShown(t.total))}.</p>` : ''}
     ${claimed ? `<p class="sm"><b>Guest says they paid ${money(q.total)} by UPI</b>${q.utr ? ` · UTR ${esc(q.utr)}` : ''}. Check your UPI app / soundbox — a screenshot is not proof.</p>
@@ -497,8 +501,7 @@ function qrSetupView() {
       <label class="field"><span>Pay-at-end tables: does a waiter need to check the order?</span><select name="check">${[['none', 'No — orders go straight to the kitchen'], ['first', 'Yes — the first order of each visit (code on the guest\'s phone)'], ['every', 'Yes — every order (bars, very busy places)']].map(([k, v]) => `<option value="${k}" ${c.check === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="cashierAccept" ${c.cashierAccept ? 'checked' : ''}><span>Cashier may also check tables</span></label>
       <div class="row-3">
-        <label class="field"><span>Mobile number at tables</span><select name="phT">${[['req', 'Required'], ['opt', 'Optional'], ['off', 'Don\'t ask']].map(([k, v]) => `<option value="${k}" ${c.phone.table === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label class="field"><span>Mobile number at counter / parcel</span><select name="phC">${[['req', 'Required'], ['opt', 'Optional'], ['off', 'Don\'t ask']].map(([k, v]) => `<option value="${k}" ${c.phone.counter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="field"><span>Alcohol: guest must be at least (years)</span><input name="minAge" type="number" min="18" max="25" value="${esc(c.minAge || 18)}"></label>
         <label class="field"><span>Unpaid orders disappear after (min)</span><input name="holdMin" type="number" min="5" max="60" value="${esc(c.holdMin)}"></label>
       </div>
       <div class="row-3">
@@ -507,7 +510,9 @@ function qrSetupView() {
         <label class="check"><input type="checkbox" name="pickupOn" ${c.pickupOn ? 'checked' : ''}><span>Parcels: guest may pick a pickup time</span></label>
       </div>
       ${cats.length ? `<div class="field"><span>Not shown to QR customers</span><div class="chip-row">${cats.map((k) => `<label class="chip-check"><input type="checkbox" name="hide" value="${esc(k)}" ${c.hideCats.includes(k) ? 'checked' : ''}><span>${esc(k)}</span></label>`).join('')}</div></div>
-      <div class="field"><span>Shown with price, but "Ask your waiter" (e.g. alcohol)</span><div class="chip-row">${cats.map((k) => `<label class="chip-check"><input type="checkbox" name="staff" value="${esc(k)}" ${c.staffCats.includes(k) ? 'checked' : ''}><span>${esc(k)}</span></label>`).join('')}</div></div>` : ''}
+      <div class="field"><span>Alcohol — the guest ticks "I am ${esc(c.minAge || 18)}+" before ordering</span><div class="chip-row">${cats.map((k) => `<label class="chip-check"><input type="checkbox" name="age" value="${esc(k)}" ${qrAgeCats().includes(k) ? 'checked' : ''}><span>${esc(k)}</span></label>`).join('')}</div></div>
+      <p class="muted sm">Every guest gives their name and mobile number; they go into Guests &amp; loyalty.</p>
+      <div class="field"><span>Shown with price, but "Ask your waiter" (not orderable by phone)</span><div class="chip-row">${cats.map((k) => `<label class="chip-check"><input type="checkbox" name="staff" value="${esc(k)}" ${c.staffCats.includes(k) ? 'checked' : ''}><span>${esc(k)}</span></label>`).join('')}</div></div>` : ''}
       <div class="form-actions"><span></span><button class="btn primary" type="submit">Save rules</button></div>
     </form>
   </section>
@@ -680,6 +685,7 @@ function qrMenuDoc() {
     const it = { id: m.id, n: m.name, c: m.cat, p: Number(m.price) || 0 };
     if (m.diet) it.d = m.diet; else if (typeof dietOf === 'function') { const d = dietOf(m); if (d) it.d = d; }
     if (c.staffCats.includes(m.cat)) it.s = 1;
+    if (qrAgeCats().includes(m.cat)) it.a = 1;
     if (pop.includes(m.id)) it.pop = 1;
     if (m.thumb && size < 650000) { it.t = m.thumb; size += m.thumb.length; }
     const pr = qrPairs(m.id); if (pr.length) it.pair = pr;
@@ -1011,7 +1017,7 @@ Object.assign(Forms, {
   qrRules(fd) {
     const c = qrCfg();
     S.qrCfg = { ...c, check: ['none', 'first', 'every'].includes(fd.get('check')) ? fd.get('check') : 'none', every: fd.get('check') === 'every', cashierAccept: fd.get('cashierAccept') === 'on', pickupOn: fd.get('pickupOn') === 'on',
-      phone: { table: fd.get('phT') || 'req', counter: fd.get('phC') || 'opt' }, holdMin: clamp(Number(fd.get('holdMin')) || 15, 5, 60),
+      phone: { table: 'req', counter: 'req' }, minAge: clamp(Number(fd.get('minAge')) || 18, 18, 25), ageCats: fd.getAll('age').map(String), holdMin: clamp(Number(fd.get('holdMin')) || 15, 5, 60),
       maxValue: clamp(Number(fd.get('maxValue')) || 3000, 100, 100000), maxItems: clamp(Number(fd.get('maxItems')) || 30, 1, 30),
       hideCats: fd.getAll('hide').map(String), staffCats: fd.getAll('staff').map(String) };
     save(); toast('Rules saved');
