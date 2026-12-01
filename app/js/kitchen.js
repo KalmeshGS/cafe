@@ -47,9 +47,9 @@ Views.kitchen = () => {
         const others = st.length && !here ? kotStations(k) : [];
         const partDone = here && k.stDone?.[here];
         const act = here && status !== 'ready' && k.status !== 'new' ? 'kotStationDone' : 'kotNext';
-        const label = here && status === 'cooking' ? 'My part ready' : next;
+        const label = here && status === 'cooking' ? 'My part ready' : status === 'ready' && k.token ? 'Collected' : next;
         return `<article class="kot card ${status} ${rushed(k) ? 'rush' : ''}">${rushed(k) ? `<p class="rush-tag">${icon('alert')} RUSH — ${esc(byId(S.orders, k.orderId).rush.by || '')}</p>` : ''}
-        <div class="kot-h"><span class="kn">${App.kdsOrder.indexOf(k.id) + 1}</span><strong>${k.token ? `<span class="tok">Token ${esc(k.token)}</span>` : esc(k.table === 'Takeaway' ? 'TA #' + k.no : k.table)}</strong>${k.parcel ? '<span class="badge">Parcel</span>' : ''}${k.custName ? `<small class="muted">${esc(k.custName)}</small>` : ''}</div>
+        <div class="kot-h"><span class="kn">${App.kdsOrder.indexOf(k.id) + 1}</span><strong>${k.token ? `<span class="tok">Token ${esc(k.token)}</span>` : esc(k.table === 'Takeaway' ? 'TA #' + k.no : k.table)}</strong>${k.parcel ? '<span class="badge">Parcel</span>' : ''}${k.custName ? `<small class="muted">${esc(k.custName)}</small>` : ''}${status === 'new' ? (k.changedAt ? '<span class="badge changed">Changed</span>' : '<span class="badge warm">New</span>') : `<small class="muted">#${k.no}</small>`}</div>
         <ul>${items.map((i) => `<li>${i.seat ? `<em class="seat-tag">S${i.seat}</em> ` : ''}<b>${i.qty}×</b> <button type="button" class="link-btn dish-link" data-act="recipeCard" data-id="${esc(i.menuId || '')}" data-q="${i.qty}">${esc(i.name)}</button>${i.note ? `<span class="knote ${hasAllergy(i.note) ? 'allergy' : ''}">${hasAllergy(i.note) ? '⚠ ' : ''}${esc(i.note)}</span>` : ''}</li>`).join('')}</ul>
         ${others.length > 1 ? `<p class="st-progress">${others.map((s) => `<span class="${k.stDone?.[s] ? 'done' : ''}">${k.stDone?.[s] ? '✓' : '…'} ${esc(s)}</span>`).join('')}</p>` : ''}
         ${here && !partDone && kotStations(k).length > 1 ? `<p class="muted sm">Also: ${kotStations(k).filter((s) => s !== here).map(esc).join(', ')}</p>` : ''}
