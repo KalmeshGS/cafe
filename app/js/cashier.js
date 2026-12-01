@@ -78,9 +78,21 @@ const qrCache = {};
 async function upiQrSvg(text, size = 180) {
   if (qrCache[text]) return qrCache[text];
   if (!window.ZXing) await loadScript('vendor/zxing.min.js');
-  const el = new window.ZXing.BrowserQRCodeSvgWriter().write(text, size, size);
-  el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'UPI QR code');
-  qrCache[text] = el.outerHTML; return qrCache[text];
+  // Draw the code as ONE solid shape (not hundreds of squares): squares leave hairline seams when the
+  // picture is resized or printed, and phone cameras then can't read it. White border (quiet zone) included.
+  const m = new window.ZXing.QRCodeWriter().encode(text, window.ZXing.BarcodeFormat.QR_CODE, 1, 1, new Map([[window.ZXing.EncodeHintType.MARGIN, 0]]));
+  const n = m.getWidth(), q = 4, all = n + 2 * q;
+  let d = '';
+  for (let y = 0; y < n; y++) {
+    let x = 0;
+    while (x < n) {
+      if (!m.get(x, y)) { x++; continue; }
+      let w = 1; while (x + w < n && m.get(x + w, y)) w++;
+      d += `M${x + q} ${y + q}h${w}v1h-${w}z`; x += w;
+    }
+  }
+  qrCache[text] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${all} ${all}" width="${size}" height="${size}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${all}" height="${all}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  return qrCache[text];
 }
 /** Billing screen: show the QR for the amount on screen */
 async function fillUpiQr() {
