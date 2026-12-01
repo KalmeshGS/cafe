@@ -33,9 +33,11 @@ const QR_BILLING = ['owner', 'manager', 'cashier'];
 const qrLocal = () => !(typeof Cloud !== 'undefined' && Cloud.on && Cloud.attached && !Cloud.demo);
 const qrCid = () => (qrLocal() ? 'local' : Cloud.cid);
 const qrCfg = () => ({
-  on: false, paused: false, codeOn: true, upiOn: false, cashierAccept: false, every: false, strict: true,
+  on: false, paused: false, codeOn: false, locOn: false, upiOn: false, cashierAccept: false, every: false, strict: true,
   phone: { table: 'req', counter: 'opt' }, maxValue: 3000, maxItems: 30, holdMin: 15, pickupOn: true, langs: ['en', 'kn', 'hi'],
   hideCats: [], staffCats: [], geo: null, ...(S.qrCfg || {}),
+  // pay-at-end tables: 'none' = straight to the kitchen (no waiter needed), 'first' = staff check the first order, 'every'
+  check: S.qrCfg?.check || (S.qrCfg?.every ? 'every' : 'none'),
 });
 const payCfg = () => ({ vpa: '', pn: '', bank: '', ok: false, acct: 'merchant', ...(S.payCfg || {}) });
 const qrDay = () => ({ openMs: 0, closeMs: 0, ...(S.qrDayDoc || {}) });
@@ -43,7 +45,7 @@ const qrIsOpen = () => { const d = qrDay(); return d.openMs > 0 && Date.now() < 
 const qrRole = () => Session.role();
 const qrCanSetup = () => ['owner', 'manager'].includes(qrRole());
 const qrCanBill = () => QR_BILLING.includes(qrRole());
-const qrCanAccept = () => ['owner', 'manager', 'captain', 'waiter'].includes(qrRole()) || (qrRole() === 'cashier' && qrCfg().cashierAccept);
+const qrCanAccept = () => ['owner', 'manager', 'captain', 'waiter'].includes(qrRole()) || (qrRole() === 'cashier' && (qrCfg().cashierAccept || qrCfg().check === 'none'));
 const qrPlaceByPid = (pid) => (S.qrPlaces || []).find((p) => p.pid === pid) || null;
 const qrPlaceByKey = (k) => (S.qrPlaces || []).find((p) => p.id === k) || null;
 const qrKey = (n = 16) => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, (x) => c[x % c.length]).join(''); };
@@ -204,10 +206,11 @@ function qrTick() {
     if (!floor) break;
     // unpaid pay-first orders expire (nothing reached the kitchen)
     if (QR_BILLING.includes(role) && q.os === 'placed' && q.ps === 'unpaid' && now - q.at > (cfg.holdMin || 15) * 60000 && !q._busy) { q._busy = true; qrUpdate('qrOrders', q.id, { os: 'expired', upd: now, gps: null }).then(() => { q._busy = false; }); }
-    // later rounds of a checked table go straight to the kitchen (unless "check every order")
-    if (q.os === 'await' && qrCanAccept() && !cfg.every && S.qrVisit?.[q.p]?.acc && !q._busy) {
+    // table orders go straight to the kitchen when no staff check is wanted; with "first order only",
+    // later rounds of a checked table go straight in
+    if (q.os === 'await' && qrCanAccept() && !q._busy && now - q.at < 6 * 3600e3) {
       const p = qrPlaceByPid(q.p); const t = qrTableOf(p);
-      if (t && orderAt(t)) { q._busy = true; qrRelease(q).finally(() => { q._busy = false; }); }
+      if (cfg.check === 'none' || (cfg.check === 'first' && S.qrVisit?.[q.p]?.acc && t && orderAt(t))) { q._busy = true; qrRelease(q).finally(() => { q._busy = false; }); }
     }
     // kitchen status shown on the customer's phone
     if (q.os === 'released' && q.oid && qrToday(q) && ['owner', 'manager', 'cashier', 'captain'].includes(role)) {
@@ -470,12 +473,13 @@ function qrSetupView() {
       <label class="field"><span>Longitude</span><input name="lng" inputmode="decimal" value="${esc(c.geo?.lng ?? '')}"></label></div>
       <div class="btn-row">${btn('Use this phone\'s location', 'qrGeoHere', { cls: 'primary sm', ic: 'phone' })}<button class="btn ghost sm" type="submit">Save</button></div>
       <p class="muted sm" id="qr-geo-msg">Stand inside the café when you tap it.</p></form>
-    <label class="check"><input type="checkbox" data-change="qrCfgBool" data-k="codeOn" ${c.codeOn ? 'checked' : ''}><span>Allow today's staff code for phones without GPS (basements, location off)</span></label>
+    <label class="check"><input type="checkbox" data-change="qrCfgBool" data-k="locOn" ${c.locOn && c.geo ? 'checked' : ''} ${c.geo ? '' : 'disabled'}><span><b>Orders only from inside the café</b><small class="muted">${c.geo ? 'Guests\' phones must be near the café (GPS). Off = anyone with the QR link can order (payment / staff still protect the kitchen).' : 'Save the café location first. Until then guests order without any location check.'}</small></span></label>
+    <label class="check"><input type="checkbox" data-change="qrCfgBool" data-k="codeOn" ${c.codeOn ? 'checked' : ''}><span>Also allow today's staff code for phones without GPS <small class="muted">(off = guests never see a code screen)</small></span></label>
   </section>
 
   <section class="card">${eyebrow('5 · Rules')}
     <form class="form" data-form="qrRules">
-      <label class="check"><input type="checkbox" name="every" ${c.every ? 'checked' : ''}><span>Pay-at-end tables: check <b>every</b> order (bars, very busy places). Off = only the first order of each visit.</span></label>
+      <label class="field"><span>Pay-at-end tables: does a waiter need to check the order?</span><select name="check">${[['none', 'No — orders go straight to the kitchen'], ['first', 'Yes — the first order of each visit (code on the guest\'s phone)'], ['every', 'Yes — every order (bars, very busy places)']].map(([k, v]) => `<option value="${k}" ${c.check === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="cashierAccept" ${c.cashierAccept ? 'checked' : ''}><span>Cashier may also check tables</span></label>
       <div class="row-3">
         <label class="field"><span>Mobile number at tables</span><select name="phT">${[['req', 'Required'], ['opt', 'Optional'], ['off', 'Don\'t ask']].map(([k, v]) => `<option value="${k}" ${c.phone.table === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -928,7 +932,6 @@ Object.assign(Changes, {
       const add = tableNames().map((t) => qrNewPlace('table', { label: tableTitle(t), table: t }));
       if (!add.length || feat('prepaid_flow') || feat('counter_pos')) add.push(qrNewPlace('counter'));
       S.qrPlaces = add;
-      if (profileOf()?.answers?.q_preset === 'bar') S.qrCfg.every = true;
     }
     if (on && !qrIsOpen()) S.qrDayDoc = { ...qrDay(), openMs: Date.now(), by: Session.user()?.name || '' };
     save(); toast(on ? 'QR ordering is on — print the QR codes' : 'QR ordering is off');
@@ -937,6 +940,7 @@ Object.assign(Changes, {
   qrCfgBool(el) {
     if (!qrCanSetup()) return;
     const k = el.dataset.k;
+    if (k === 'locOn' && el.checked && !qrCfg().geo) { el.checked = false; return toast('Save the café location first.'); }
     if (k === 'upiOn' && el.checked && !payCfg().ok) { el.checked = false; return toast('Add the café\'s UPI ID and do the ₹1 test first.'); }
     S.qrCfg = { ...qrCfg(), [k]: el.checked }; save();
   },
@@ -985,13 +989,13 @@ Object.assign(Forms, {
   qrGeo(fd) {
     const lat = Number(fd.get('lat')), lng = Number(fd.get('lng')), r = clamp(Number(fd.get('r')) || 100, 30, 500);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (!lat && !lng)) return toast('Set the café location first ("Use this phone\'s location").');
-    S.qrCfg = { ...qrCfg(), geo: { lat: round6(lat), lng: round6(lng), r, cos: Math.round(Math.cos((lat * Math.PI) / 180) * 1e6) / 1e6 } };
+    S.qrCfg = { ...qrCfg(), locOn: true, geo: { lat: round6(lat), lng: round6(lng), r, cos: Math.round(Math.cos((lat * Math.PI) / 180) * 1e6) / 1e6 } };
     logChange?.('QR ordering', 'Café location', '', `${lat.toFixed(4)}, ${lng.toFixed(4)} · ${r} m`);
     save(); toast('Location saved');
   },
   qrRules(fd) {
     const c = qrCfg();
-    S.qrCfg = { ...c, every: fd.get('every') === 'on', cashierAccept: fd.get('cashierAccept') === 'on', pickupOn: fd.get('pickupOn') === 'on',
+    S.qrCfg = { ...c, check: ['none', 'first', 'every'].includes(fd.get('check')) ? fd.get('check') : 'none', every: fd.get('check') === 'every', cashierAccept: fd.get('cashierAccept') === 'on', pickupOn: fd.get('pickupOn') === 'on',
       phone: { table: fd.get('phT') || 'req', counter: fd.get('phC') || 'opt' }, holdMin: clamp(Number(fd.get('holdMin')) || 15, 5, 60),
       maxValue: clamp(Number(fd.get('maxValue')) || 3000, 100, 100000), maxItems: clamp(Number(fd.get('maxItems')) || 30, 1, 30),
       hideCats: fd.getAll('hide').map(String), staffCats: fd.getAll('staff').map(String) };

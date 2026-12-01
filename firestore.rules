@@ -279,10 +279,11 @@ service cloud.firestore {
       }
       // the phone is inside the café: GPS within the radius, or today's staff code
       function inside(c, d) {
-        return (d.get('via', '') == 'gps' && c.get('geo', null) != null && d.gps.keys().hasOnly(['lat', 'lng', 'acc'])
+        return c.get('locOn', false) == false   // the owner has not switched the location lock on
+          || (d.get('via', '') == 'gps' && c.get('geo', null) != null && d.gps.keys().hasOnly(['lat', 'lng', 'acc'])
                 && d.gps.lat is number && d.gps.lng is number && d.gps.acc is number && d.gps.acc >= 0 && d.gps.acc <= 500
                 && distOk(c.geo, d.gps))
-          || (d.get('via', '') == 'code' && c.get('codeOn', true) == true && d.get('scode', '') is string
+          || (d.get('via', '') == 'code' && c.get('codeOn', false) == true && d.get('scode', '') is string
               && d.get('scode', '') == qrDayCode().code && request.time.toMillis() < qrDayCode().exp);
       }
       function shortStr(v, n) { return v is string && v.size() <= n; }
@@ -361,7 +362,7 @@ service cloud.firestore {
             && (b.ps == a.ps || billingRole())                                           // only billing roles take money
             && (b.os != 'released' || a.os == 'released'
                 || (a.mode in ['tpost', 'room']
-                    ? (can(cid, ['owner', 'manager', 'captain', 'waiter']) || (can(cid, ['cashier']) && qrCfg().get('cashierAccept', false) == true))
+                    ? (can(cid, ['owner', 'manager', 'captain', 'waiter']) || (can(cid, ['cashier']) && (qrCfg().get('cashierAccept', false) == true || qrCfg().get('check', 'none') == 'none')))
                     : b.ps == 'paid'));
         }
         allow get: if true;            // the customer's phone checks its own order (the id is long and random)

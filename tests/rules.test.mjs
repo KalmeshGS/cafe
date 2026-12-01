@@ -43,7 +43,7 @@ async function seed() {
     await setDoc(doc(db, 'cafes', C, 'menu', 'm1'), { id: 'm1', name: 'Tea', cat: 'Drinks', price: 20, available: true });
     // customer QR ordering: switched on, day opened, café location, places, today's staff code
     await setDoc(doc(db, 'cafes', C, 'public', 'day'), { openMs: Date.now() - 3600e3, closeMs: 0 });
-    await setDoc(doc(db, 'cafes', C, 'public', 'qr'), { on: true, paused: false, geo: GEO, codeOn: true, upiOn: true, maxItems: 30, maxValue: 3000 });
+    await setDoc(doc(db, 'cafes', C, 'public', 'qr'), { on: true, paused: false, geo: GEO, locOn: true, codeOn: true, check: 'first', upiOn: true, maxItems: 30, maxValue: 3000 });
     await setDoc(doc(db, 'cafes', C, 'meta', 'qrCode'), { code: '4821', exp: Date.now() + 3600e3 });
     for (const [k, p] of Object.entries(PLACES)) await setDoc(doc(db, 'cafes', C, 'qrPub', k), p);
     await setDoc(doc(db, 'cafes', C, 'qrVisit', 'p_room'), { occ: true });
@@ -202,6 +202,8 @@ await each('QR: order without the rate-limit stamp', [], (db) => placeOrder(db, 
 await each('QR: order straight to "released" (skip payment)', [], (db) => placeOrder(db, 'qn6', 'k_cnt', 'p_cnt', 'cpre', { os: 'released', ps: 'paid' }));
 await each('QR: order when the day is closed', [], async (db) => { await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'cafes', C, 'public', 'day'), { openMs: Date.now() - 3600e3, closeMs: Date.now() - 60e3 })); return placeOrder(db, 'qnc', 'k_cnt', 'p_cnt', 'cpre'); });
 await each('QR: order while PAUSED', [], async (db) => { await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'cafes', C, 'public', 'qr'), { paused: true })); return placeOrder(db, 'qnp', 'k_cnt', 'p_cnt', 'cpre'); });
+await each('QR: location lock OFF → order from anywhere', ANY, async (db) => { await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'cafes', C, 'public', 'qr'), { locOn: false })); return placeOrder(db, 'qnf', 'k_cnt', 'p_cnt', 'cpre', { gps: FAR, via: 'gps' }); });
+await each('QR: no waiter check → cashier may also send a table order', ['owner', 'manager', 'cashier', 'waiter', 'captain'], async (db) => { await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'cafes', C, 'public', 'qr'), { check: 'none' })); return updateDoc(ref(db, 'qrOrders', 'q_tab'), { os: 'released', rel: 'x:1', by: 'u' }); });
 await each('QR: order on a switched-off / old QR', [], (db) => placeOrder(db, 'qn7', 'k_off', 'p_off', 'cpre'));
 await each('QR: order with a made-up key', [], (db) => placeOrder(db, 'qn8', 'k_nope', 'p_cnt', 'cpre'));
 await each('QR: pay-at-end table order waits for staff', ANY, (db) => placeOrder(db, 'qn9', 'k_tab', 'p_tab', 'tpost', { os: 'await', ps: 'later', pay: 'later' }));
