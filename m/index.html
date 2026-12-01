@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.google.com/recaptcha/; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#fbf8f3">
+  <script src="guard.js"></script>
+  <title>Menu · Order</title>
+  <link rel="icon" href="../app/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="m.css">
+</head>
+<body>
+  <main id="m" aria-live="polite"><div class="m-load"><span class="spin" aria-hidden="true"></span><p>Opening the menu…</p></div></main>
+  <div id="m-toast" role="status" aria-live="polite"></div>
+  <noscript><p class="m-pad">Please switch on JavaScript to see the menu.</p></noscript>
+  <script src="../app/js/firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

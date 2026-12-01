@@ -32,6 +32,14 @@ Cafe Journal asks **how your place works** and shows only what you need.
 - Spec data: [`docs/businessProfile.config.json`](docs/businessProfile.config.json) · decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md). Tax rates are research only, so confirm them with your CA.
 - Restore point: the version before this change is saved on the branch `backup-before-adaptive-setup`.
 
+## Customer QR ordering
+
+- **QR orders → Setup** (owner & manager): switch on; one QR per table, counter, parcel point, room or the door (waitlist); print A4 table tents; make new codes (old stickers stop working); café location + radius; rules (check every order, mobile number, largest order…).
+- **Payments:** pay at the counter, or pay on the phone by UPI straight to the café's **one UPI ID** (only the owner adds it: password again + ₹1 test). Cafe Journal never holds money. A screenshot is never proof: the cashier taps **Received**.
+- **Kitchen gate:** pay-first orders reach the kitchen only after the cashier confirms payment (bill + token + ticket in one save); pay-at-end tables only after a waiter / captain types the code on the guest's phone. The database refuses everything else (see `firestore.rules`).
+- **Customer page** (`m/`, no login, no app): menu with photos and live prices, veg filter, search, Kannada / Hindi, cart with notes, token tracking, call waiter / water / bill, table bill and pay-my-share, stars. Works only inside the café (GPS, or today's 4-digit staff code).
+- **Try as customer:** a built-in customer phone in the guest demo and the on-device version.
+
 ## Project structure
 
 ```

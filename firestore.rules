@@ -168,24 +168,30 @@ service cloud.firestore {
         allow read: if ok(cid);
         // New bills always start open (the owner may also upload old paid bills, e.g. moving an offline café online)
         allow create: if owner(cid) || (floor() && request.resource.data.status == 'open'
-          && (can(cid, ['manager']) || request.resource.data.get('discReq', null) == null || request.resource.data.discReq.get('status', '') != 'approved'));
+          && (can(cid, ['manager']) || request.resource.data.get('discReq', null) == null || request.resource.data.discReq.get('status', '') != 'approved'))
+          // a customer's QR order paid first (cashier took the money / checked the UPI): saved as a paid bill
+          || (can(cid, ['manager', 'cashier']) && request.resource.data.get('channel', '') == 'qr' && validPayment(request.resource.data)
+              && request.resource.data.get('discount', 0) == 0);
         allow update: if owner(cid)
+          // (cheap status checks come first, so the rules engine stays under its 1000-step limit)
+          // the manager links a QR customer's mobile to a paid bill (guests & loyalty points)
+          || (resource.data.status == 'paid' && onlyKeys(['guest']) && can(cid, ['manager']))
           // open bill stays open: add / change items, notes, table — but only a manager / owner approves a discount
-          || (floor() && resource.data.status == 'open' && request.resource.data.status == 'open'
+          || (resource.data.status == 'open' && request.resource.data.status == 'open' && floor()
               && (can(cid, ['manager']) || !discountApproved()))
           // open bill gets paid: billing roles only, with valid amounts
-          || (can(cid, ['manager', 'cashier']) && resource.data.status == 'open' && validPayment(request.resource.data))
+          || (resource.data.status == 'open' && request.resource.data.status == 'paid' && can(cid, ['manager', 'cashier']) && validPayment(request.resource.data))
           // cancel an open bill (kept, with a reason, for the owner's leakage check)
-          || (can(cid, ['manager', 'cashier']) && resource.data.status == 'open' && request.resource.data.status == 'cancelled'
+          || (resource.data.status == 'open' && request.resource.data.status == 'cancelled' && can(cid, ['manager', 'cashier'])
               && request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() > 0)
           // refunds on a paid bill: the cashier asks (above the limit) / records; the manager approves
-          || (can(cid, ['manager', 'cashier']) && resource.data.status == 'paid' && onlyKeys(['refunds', 'refundReq']))
+          || (resource.data.status == 'paid' && onlyKeys(['refunds', 'refundReq']) && can(cid, ['manager', 'cashier']))
           // guest feedback after the bill (stars + a note), by anyone on the floor
-          || (floor() && resource.data.status == 'paid' && onlyKeys(['rating', 'feedback'])
-              && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5)
+          || (resource.data.status == 'paid' && onlyKeys(['rating', 'feedback'])
+              && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5 && floor())
           // credit bill: the money is collected later
-          || (can(cid, ['manager', 'cashier']) && resource.data.status == 'paid' && resource.data.method == 'credit'
-              && !('creditPaid' in resource.data) && onlyKeys(['creditPaid']));
+          || (resource.data.status == 'paid' && resource.data.method == 'credit'
+              && !('creditPaid' in resource.data) && onlyKeys(['creditPaid']) && can(cid, ['manager', 'cashier']));
         // Floor staff may only remove an open bill that has no items left (what the app does)
         allow delete: if owner(cid)
           || (floor() && resource.data.status == 'open' && resource.data.get('items', []).size() == 0);
@@ -243,6 +249,195 @@ service cloud.firestore {
         allow update, delete: if owner(cid);
       }
       match /reservations/{id} { allow read: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain', 'housekeeping']); allow write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain']); }
+
+      // =================================================================
+      //  Customer QR ordering. Customers are NOT signed in: they scan a table / counter QR and order
+      //  from their own phone (the page in m/). Everything a customer may write is checked here:
+      //  the secret QR key of the place, QR ordering switched on and the day opened, the phone inside
+      //  the café (GPS distance or today's staff code), at most one order per place every few seconds,
+      //  and only these exact fields. Nothing reaches the kitchen until staff confirm the payment
+      //  (pay-first places) or check the table (pay-at-end tables) — the staff app does that.
+      // =================================================================
+      function floorRole() { return can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain']); }
+      function billingRole() { return can(cid, ['owner', 'manager', 'cashier']); }
+      function qrCfg() { return get(/databases/$(database)/documents/cafes/$(cid)/public/qr).data; }
+      function qrPlace(k) { return get(/databases/$(database)/documents/cafes/$(cid)/qrPub/$(k)).data; }
+      function qrDayCode() { return get(/databases/$(database)/documents/cafes/$(cid)/meta/qrCode).data; }
+      function qrRate(p) { return getAfter(/databases/$(database)/documents/cafes/$(cid)/qrRate/$(p)).data; }
+      // switched on, not paused, and the day opened (within 20 hours) and not closed since
+      function qrOpen(c) {
+        let d = get(/databases/$(database)/documents/cafes/$(cid)/public/day).data;
+        return c.get('on', false) == true && c.get('paused', false) == false
+          && request.time.toMillis() < d.get('openMs', 0) + 72000000 && d.get('closeMs', 0) <= d.get('openMs', 0);
+      }
+      function distOk(g, p) {
+        // flat-earth distance (fine for a few hundred metres); g.cos = cos(latitude of the café)
+        let dy = (p.lat - g.lat) * 111320.0;
+        let dx = (p.lng - g.lng) * 111320.0 * g.cos;
+        let lim = g.r + (p.acc < 100 ? p.acc : 100);
+        return dx * dx + dy * dy <= lim * lim;
+      }
+      // the phone is inside the café: GPS within the radius, or today's staff code
+      function inside(c, d) {
+        return (d.get('via', '') == 'gps' && c.get('geo', null) != null && d.gps.keys().hasOnly(['lat', 'lng', 'acc'])
+                && d.gps.lat is number && d.gps.lng is number && d.gps.acc is number && d.gps.acc >= 0 && d.gps.acc <= 500
+                && distOk(c.geo, d.gps))
+          || (d.get('via', '') == 'code' && c.get('codeOn', true) == true && d.get('scode', '') is string
+              && d.get('scode', '') == qrDayCode().code && request.time.toMillis() < qrDayCode().exp);
+      }
+      function shortStr(v, n) { return v is string && v.size() <= n; }
+
+      // The QR places (each printed QR): doc id = the secret key printed in the QR. Customers read only
+      // the one they scanned; staff list them; only the owner / manager create, change or regenerate them.
+      match /qrPub/{key} {
+        allow get: if true;
+        allow list: if floorRole();
+        allow write: if can(cid, ['owner', 'manager']);
+      }
+      // Public café documents the customer page reads: QR settings, today open / closed (opened with the
+      // cash drawer, closed at day closing), menu (prices), today's finished items, and the ONE UPI ID
+      // of the café (only the owner may set or change it).
+      match /public/{doc} {
+        allow get: if true;
+        allow list: if false;
+        allow write: if (doc == 'qr' && can(cid, ['owner', 'manager']))
+          || (doc == 'day' && billingRole())
+          || (doc == 'menu' && can(cid, ['owner', 'manager', 'kitchen']))
+          || (doc == 'avail' && can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain', 'kitchen']))
+          || (doc == 'pay' && owner(cid) && (request.method == 'delete'
+              || (request.resource.data.get('vpa', '') is string && request.resource.data.get('vpa', '').matches('^$|^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,63}$'))));
+      }
+      // Today's 4-digit staff code (for phones without GPS) — staff only
+      match /meta/qrCode { allow read, write: if floorRole(); }
+      // "Checked by staff" for a table visit, and "checked in" for a room — staff only
+      match /qrVisit/{pid} { allow read, write: if floorRole(); }
+      // Running bill of a pay-at-end table, shown on the guests' phones (doc id = the table's QR key)
+      match /qrBill/{key} { allow get: if true; allow list, write: if floorRole(); }
+      // One small document per place: when the last order / call / waitlist entry came (rate limit)
+      match /qrRate/{pid} {
+        allow read: if false;
+        allow create: if request.resource.data.keys().hasOnly(['o', 'c', 'w'])
+          && request.resource.data.get('o', request.time) == request.time
+          && request.resource.data.get('c', request.time) == request.time
+          && request.resource.data.get('w', request.time) == request.time;
+        allow update: if (onlyKeys(['o']) && request.resource.data.o == request.time
+                          && request.time > resource.data.get('o', timestamp.value(0)) + duration.value(3, 's'))
+          || (onlyKeys(['c']) && request.resource.data.c == request.time
+              && request.time > resource.data.get('c', timestamp.value(0)) + duration.value(15, 's'))
+          || (onlyKeys(['w']) && request.resource.data.w == request.time
+              && request.time > resource.data.get('w', timestamp.value(0)) + duration.value(15, 's'));
+      }
+
+      // Orders placed from customers' phones
+      match /qrOrders/{id} {
+        function okItems(list) { return list is list && list.size() > 0 && list.size() <= qrCfg().get('maxItems', 30); }
+        function newOrder() {
+          let d = request.resource.data;
+          let c = qrCfg();
+          let pl = qrPlace(d.k);
+          return d.keys().hasOnly(['k', 'p', 'lbl', 'mode', 'pay', 'items', 'sub', 'tax', 'total', 'code', 'name', 'ph', 'parcel', 'pick', 'gps', 'via', 'scode', 'at', 'os', 'ps', 'dev', 'lang'])
+            && d.k is string && pl.pid == d.p && pl.on == true && pl.mode == d.mode
+            && d.mode in ['cpre', 'tpre', 'tpost', 'room', 'take']
+            && qrOpen(c) && inside(c, d)
+            && d.at == request.time && qrRate(d.p).o == request.time
+            && okItems(d.items)
+            && d.total is number && d.total >= 0 && d.total <= c.get('maxValue', 3000)
+            && d.code is string && d.code.matches('^[0-9]{4}$')
+            && ((d.mode in ['tpost', 'room'] && d.os == 'await' && d.ps == 'later' && d.pay == 'later')
+                || (!(d.mode in ['tpost', 'room']) && d.os == 'placed' && d.ps == 'unpaid'
+                    && (d.pay == 'counter' || (d.pay == 'upi' && c.get('upiOn', false) == true))))
+            && (d.mode != 'room' || get(/databases/$(database)/documents/cafes/$(cid)/qrVisit/$(d.p)).data.get('occ', false) == true)
+            && shortStr(d.lbl, 40) && shortStr(d.get('name', ''), 30) && shortStr(d.get('dev', ''), 40)
+            && (!('ph' in d) || (d.ph is string && d.ph.matches('^[0-9]{2}[*]{5}[0-9]{3}$')));
+        }
+        // staff: confirm payment, check the table, send to the kitchen (once), reject, expire, kitchen status
+        function staffUpdate() {
+          let a = resource.data;
+          let b = request.resource.data;
+          return floorRole()
+            && onlyKeys(['os', 'ps', 'by', 'byn', 'rel', 'oid', 'tok', 'meth', 'rsn', 'gps', 'kst', 'upd', 'tot', 'pts', 'eta'])
+            && (a.os != 'released' || b.os == 'released')
+            && (a.get('rel', null) == null || b.get('rel', null) == a.get('rel', null))   // sent to the kitchen once only
+            && (b.ps == a.ps || billingRole())                                           // only billing roles take money
+            && (b.os != 'released' || a.os == 'released'
+                || (a.mode in ['tpost', 'room']
+                    ? (can(cid, ['owner', 'manager', 'captain', 'waiter']) || (can(cid, ['cashier']) && qrCfg().get('cashierAccept', false) == true))
+                    : b.ps == 'paid'));
+        }
+        allow get: if true;            // the customer's phone checks its own order (the id is long and random)
+        allow list: if floorRole();
+        allow create: if newOrder();
+        allow update: if
+          // customer: "I've paid" by UPI (optional 12-digit UTR) — staff still check the money before the kitchen gets it
+          (onlyKeys(['ps', 'utr']) && resource.data.ps == 'unpaid' && resource.data.pay == 'upi' && resource.data.os == 'placed'
+            && request.resource.data.ps == 'claimed' && request.resource.data.get('utr', '') is string
+            && request.resource.data.get('utr', '').matches('^[0-9]{0,12}$'))
+          // customer: pay at the counter instead
+          || (onlyKeys(['pay']) && resource.data.ps == 'unpaid' && resource.data.pay == 'upi' && request.resource.data.pay == 'counter')
+          // customer: cancel within a minute, before anything reached the kitchen
+          || (onlyKeys(['os']) && request.resource.data.os == 'cancelled' && resource.data.os in ['placed', 'await']
+              && resource.data.ps in ['unpaid', 'later'] && request.time < resource.data.at + duration.value(60, 's'))
+          // customer: stars + a short note after the food came
+          || (onlyKeys(['fb']) && resource.data.os == 'released' && !('fb' in resource.data)
+              && request.resource.data.fb.keys().hasOnly(['s', 't']) && request.resource.data.fb.s is int
+              && request.resource.data.fb.s >= 1 && request.resource.data.fb.s <= 5 && shortStr(request.resource.data.fb.get('t', ''), 200))
+          || staffUpdate();
+        allow delete: if false;
+      }
+      // The customer's mobile number (for the e-bill and, only if they ticked it, offers) — owner / manager only
+      match /qrContacts/{id} {
+        allow create: if request.resource.data.keys().hasOnly(['ph', 'name', 'offers', 'at'])
+          && request.resource.data.ph is string && request.resource.data.ph.matches('^[6-9][0-9]{9}$')
+          && request.resource.data.offers is bool && shortStr(request.resource.data.get('name', ''), 30)
+          && request.resource.data.at == request.time
+          && getAfter(/databases/$(database)/documents/cafes/$(cid)/qrOrders/$(id)).data.at == request.time;
+        allow read: if can(cid, ['owner', 'manager']);
+        allow update, delete: if owner(cid);
+      }
+      // "Call waiter / Water / Bill / Cutlery" from the table
+      match /qrCalls/{id} {
+        allow create: if request.resource.data.keys().hasOnly(['k', 'p', 'lbl', 'type', 'at', 'st', 'dev', 'gps', 'via', 'scode'])
+          && qrPlace(request.resource.data.k).pid == request.resource.data.p && qrPlace(request.resource.data.k).on == true
+          && request.resource.data.type in ['waiter', 'water', 'bill', 'cutlery']
+          && request.resource.data.st == 'open' && request.resource.data.at == request.time
+          && qrOpen(qrCfg()) && inside(qrCfg(), request.resource.data) && qrRate(request.resource.data.p).c == request.time
+          && shortStr(request.resource.data.lbl, 40) && shortStr(request.resource.data.get('dev', ''), 40);
+        allow read: if floorRole();
+        allow update: if floorRole() && onlyKeys(['st', 'by', 'doneAt']) && request.resource.data.st == 'done';
+        allow delete: if false;
+      }
+      // Guests at the door add themselves to the waitlist (and see when their table is ready)
+      match /qrWait/{id} {
+        allow create: if request.resource.data.keys().hasOnly(['k', 'p', 'name', 'n', 'ph', 'at', 'st', 'dev', 'gps', 'via', 'scode'])
+          && qrPlace(request.resource.data.k).pid == request.resource.data.p && qrPlace(request.resource.data.k).on == true
+          && qrPlace(request.resource.data.k).mode == 'wait'
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
+          && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 50
+          && (!('ph' in request.resource.data) || (request.resource.data.ph is string && request.resource.data.ph.matches('^[6-9][0-9]{9}$')))
+          && request.resource.data.st == 'waiting' && request.resource.data.at == request.time
+          && qrOpen(qrCfg()) && inside(qrCfg(), request.resource.data) && qrRate(request.resource.data.p).w == request.time
+          && shortStr(request.resource.data.get('dev', ''), 40);
+        allow get: if true;
+        allow list: if floorRole();
+        allow update: if floorRole() && onlyKeys(['st', 'tbl', 'by', 'upd']) && request.resource.data.st in ['listed', 'called', 'seated', 'left']
+          && (request.resource.data.st != 'listed' || resource.data.st == 'waiting');   // put on the waitlist once only
+        allow delete: if false;
+      }
+      // Pay-at-end tables: a guest pays the whole bill, or just their share, by UPI from their phone
+      match /qrPays/{id} {
+        allow create: if request.resource.data.keys().hasOnly(['k', 'p', 'lbl', 'amt', 'utr', 'share', 'at', 'st', 'dev', 'gps', 'via', 'scode'])
+          && qrPlace(request.resource.data.k).pid == request.resource.data.p && qrPlace(request.resource.data.k).mode in ['tpost', 'room']
+          && qrCfg().get('upiOn', false) == true
+          && request.resource.data.amt is number && request.resource.data.amt > 0 && request.resource.data.amt <= 100000
+          && request.resource.data.get('utr', '') is string && request.resource.data.get('utr', '').matches('^[0-9]{0,12}$')
+          && request.resource.data.st == 'claimed' && request.resource.data.at == request.time
+          && inside(qrCfg(), request.resource.data) && qrRate(request.resource.data.p).c == request.time
+          && shortStr(request.resource.data.lbl, 40) && shortStr(request.resource.data.get('dev', ''), 40);
+        allow get: if true;
+        allow list: if floorRole();
+        allow update: if billingRole() && onlyKeys(['st', 'by', 'upd', 'oid']) && resource.data.st == 'claimed' && request.resource.data.st in ['ok', 'no'];
+        allow delete: if false;
+      }
     }
 
     // Which café an owner belongs to (so owners can log in with just email + password)

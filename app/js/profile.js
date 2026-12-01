@@ -230,7 +230,7 @@ const FEATURE_WORDS = [
   [(f) => f.kitchen === 'multi', 'Separate kitchen counters (station screens)', true], [(f) => f.reservations, 'Table bookings', true],
   [(f) => f.prepaid_flow, 'Pay-first orders', true], [(f) => f.handoff === 'token', 'Token numbers', true], [(f) => f.handoff === 'name', 'Call by name', true],
   [(f) => f.station_coupons, 'Counter slips (one per counter)', false], [(f) => f.token_display, 'Token TV screen', true],
-  [(f) => f.running_bill, 'Running bills (pay at the end)', true], [(f) => f.qr_self_order, 'QR self-ordering', false], [(f) => f.phone_orders, 'Phone / WhatsApp orders', false],
+  [(f) => f.running_bill, 'Running bills (pay at the end)', true], [(f) => f.qr_self_order, 'QR self-ordering', true], [(f) => f.phone_orders, 'Phone / WhatsApp orders', false],
   [(f) => f.variants_addons, 'Sizes & add-ons', false], [(f) => f.combos, 'Combos', false], [(f) => f.time_menus, 'Breakfast / lunch / dinner menus', false],
   [(f) => f.unlimited_meals, 'Meals / thali', false], [(f) => f.buffet_covers, 'Buffet per person', false], [(f) => f.weight_items, 'Sell by weight', false],
   [(f) => f.retail_mrp_items, 'Packaged items (MRP)', false], [(f) => f.preorders_advance, 'Pre-orders with advance', false], [(f) => f.bar_liquor, 'Bar & liquor', false],
