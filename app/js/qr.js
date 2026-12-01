@@ -499,6 +499,7 @@ function qrUpiMonth() {
   return round2(sum(paidInMonth(mk), (o) => sum(payParts(o).filter(([m]) => m === 'upi'), ([, a]) => a)));
 }
 function qrPlaceSheet(p) {
+  setTimeout(async () => { const box = $('#qr-place-img'); if (box) try { box.innerHTML = await upiQrSvg(qrLink(p), 240); } catch (e) { /* ignore */ } }, 30);
   const modes = p.type === 'door' ? ['wait'] : p.type === 'room' ? ['room', 'view'] : p.type === 'take' ? ['take', 'view'] : p.type === 'counter' ? ['cpre', 'take', 'view'] : ['tpost', 'tpre', 'view'];
   return `${sheetHead('QR place', p.label)}
   <form class="form" data-form="qrPlace" autocomplete="off"><input type="hidden" name="id" value="${esc(p.id)}">
@@ -506,6 +507,8 @@ function qrPlaceSheet(p) {
     <div class="field"><span>How it works</span><div class="list">${modes.map((m) => `<label class="choice-radio"><input type="radio" name="mode" value="${m}" ${p.mode === m ? 'checked' : ''}><span><b>${esc(QR_MODES[m].label)}</b><small>${esc(QR_MODES[m].hint)}</small></span></label>`).join('')}</div></div>
     ${p.type === 'table' && p.mode === 'tpre' ? '' : ''}
     <label class="check"><input type="checkbox" name="on" ${p.on ? 'checked' : ''}><span>This QR works</span></label>
+    <div class="upi-qr big" id="qr-place-img" aria-label="QR code for ${esc(p.label)}"></div>
+    <p class="muted sm center">Scan this with another phone to test — it opens the menu for ${esc(p.label)}.</p>
     <p class="muted sm">Link: <code class="qr-link">${esc(qrLink(p))}</code></p>
     <div class="form-actions">${btn('Delete', 'qrPlaceDel', { cls: 'danger-ghost', ic: 'trash', data: `data-id="${esc(p.id)}"` })}<span class="btn-row tight">${btn('New code', 'qrRegen', { cls: 'ghost', data: `data-id="${esc(p.id)}"` })}<button class="btn primary" type="submit">Save</button></span></div>
   </form>`;

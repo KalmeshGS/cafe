@@ -452,6 +452,14 @@
     catch (e) { toast(e.code === 403 ? t('already') : t('err')); }
   }
 
+  /** QR as one solid shape with a white border (separate squares leave seams cameras can't read) */
+  function qrSvg(text) {
+    const Z = window.ZXing; const m = new Z.QRCodeWriter().encode(text, Z.BarcodeFormat.QR_CODE, 1, 1, new Map([[Z.EncodeHintType.MARGIN, 0]]));
+    const n = m.getWidth(), q = 4, all = n + 2 * q; let d = '';
+    for (let y = 0; y < n; y++) { let x = 0; while (x < n) { if (!m.get(x, y)) { x++; continue; } let w = 1; while (x + w < n && m.get(x + w, y)) w++; d += `M${x + q} ${y + q}h${w}v1h-${w}z`; x += w; } }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${all} ${all}" width="220" height="220" shape-rendering="crispEdges" role="img" aria-label="QR"><rect width="${all}" height="${all}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }
+
   /* ---------------- taps ---------------- */
   document.addEventListener('click', async (e) => {
     const hb = e.target.closest('button[name=how]'); if (hb) S.how = hb.value;
@@ -472,7 +480,7 @@
     if (a === 'star') { const n = Number(b.dataset.n); if (await update(b.dataset.id, { fb: { s: n, t: '' } })) { toast(t('thanks')); draw(); } return; }
     if (a === 'showqr') {
       const box = $('#qrbox'); if (!box) return;
-      try { if (!window.ZXing) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../app/vendor/zxing.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); box.innerHTML = `<div class="qr-box">${new window.ZXing.BrowserQRCodeSvgWriter().write(b.dataset.l, 220, 220).outerHTML}</div>`; } catch (err) { box.textContent = t('err'); }
+      try { if (!window.ZXing) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../app/vendor/zxing.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); box.innerHTML = `<div class="qr-box">${qrSvg(b.dataset.l)}</div>`; } catch (err) { box.textContent = t('err'); }
       return;
     }
     if (a === 'paybill') { S.payNow = { amt: Number(b.dataset.amt), share: b.dataset.share === '1' }; return draw(); }
