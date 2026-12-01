@@ -127,7 +127,7 @@ async function qrRelease(q, how = {}) {
   if (qrPrepaid(q.mode)) {
     const parcel = !!q.parcel || q.mode === 'take';
     const table = q.mode === 'tpre' && p.table ? p.table : parcel ? 'Takeaway' : 'Counter';
-    o = { id: uid('o'), no: nextBillNo(), table, items: lines.map((l) => ({ id: uid('l'), menuId: l.menuId, name: l.name, price: l.price, qty: l.qty, sent: 0, note: l.note })),
+    o = { id: uid('o'), no: nextBillNo(), table, items: lines.map((l) => ({ id: uid('l'), menuId: l.menuId, name: l.name, price: l.price, qty: l.qty, sent: 0, note: l.note, qr: true })),
       status: 'open', createdAt: now, by: `QR · ${q.name || 'guest'}`, byId: me.id, channel: 'qr', qrId: q.id, parcel, ...(q.name ? { custName: q.name.slice(0, 24) } : {}), ...(q.pick ? { pickAt: q.pick } : {}) };
     S.orders.push(o);
     const t = orderTotals(o, 0);
@@ -363,6 +363,7 @@ function qrLiveView() {
   const c = qrCfg(), r = qrRole();
   if (!c.on) return `<section class="card">${empty(qrCanSetup() ? 'QR ordering is off. Set it up in the Setup tab.' : 'QR ordering is off.', qrCanSetup() ? btn('Set up QR ordering', 'qrTab', { cls: 'primary', ic: 'phone', data: 'data-tab="setup"' }) : '')}</section>`;
   const parts = [];
+  if (qrCanSetup() && !(c.upiOn && payCfg().ok)) parts.push(`<div class="banner warn">${icon('card')}<span><b>Guests can't pay on their phone yet.</b> ${qrRole() === 'owner' ? 'Add the café\'s UPI ID, do the ₹1 test and switch on "Pay on the phone by UPI".' : 'Ask the owner to add the café\'s UPI ID.'}</span>${btn('Set up', 'qrTab', { cls: 'primary sm', data: 'data-tab="setup"' })}</div>`);
   // today: open / close, staff code
   parts.push(`<section class="card qr-day">
     <div class="line-row"><span><b>${qrIsOpen() ? 'Open for orders' : 'Closed for today'}</b><small class="muted">${c.paused ? ' · paused by the owner' : qrIsOpen() ? ` · since ${fmtTime(qrDay().openMs)}` : ' · opens when the cash drawer is opened, or tap Open'}</small></span>
@@ -394,9 +395,15 @@ function qrLiveView() {
   // door waitlist
   const door = (S.waitlist || []).filter((w) => w.qid && w.status === 'waiting' && w.date === dayKey());
   if (door.length) parts.push(`<section class="card">${eyebrow(`Joined the waitlist by QR · ${door.length}`)}${door.map((w) => `<div class="line-row"><span><b>${esc(w.name)}</b> · ${pl(w.guests, 'guest')}<small class="muted"> · ${qrAge(w.at)}${w.called ? ' · told their table is ready' : ''}</small></span><span class="btn-row tight">${w.called ? '' : btn('Table ready', 'qrWaitCall', { cls: 'ghost sm', data: `data-id="${w.id}"` })}${btn('Seat', 'wlSeatOpen', { cls: 'primary sm', data: `data-id="${w.id}"` })}</span></div>`).join('')}</section>`);
-  // sent today
-  const sent = (S.qrOrders || []).filter((q) => q.os === 'released' && qrToday(q)).sort((a, b) => (b.upd || b.at) - (a.upd || a.at));
-  parts.push(`<section class="card">${eyebrow(`Sent to the kitchen today · ${sent.length}`)}${sent.slice(0, 40).map((q) => `<div class="line-row"><span>${q.tok ? `<b>Token ${esc(q.tok)}</b> · ` : ''}${esc(q.lbl)}${q.name ? ` · ${esc(q.name)}` : ''}<small class="muted"> · ${(q.items || []).map((i) => `${i.q}× ${esc(i.n)}`).join(', ')} · ${qrKitchenWord(q.kst)}${q.byn ? ` · by ${esc(q.byn)}` : ''}</small></span><b>${q.ps === 'paid' ? money(q.total) : ''}</b></div>`).join('') || '<p class="muted sm">None yet today.</p>'}</section>`);
+  // every self-order from guests' phones today, table by table
+  const mine = (S.qrOrders || []).filter((q) => qrToday(q) && !['cancelled'].includes(q.os)).sort((a, b) => b.at - a.at);
+  const byPlace = {};
+  mine.forEach((q) => { (byPlace[q.lbl] = byPlace[q.lbl] || []).push(q); });
+  const word = (q) => (q.os === 'released' ? qrKitchenWord(q.kst) : q.os === 'await' ? 'sending to the kitchen…' : q.os === 'placed' ? (q.ps === 'claimed' ? 'UPI to check' : 'waiting for payment') : q.os === 'expired' ? 'expired (not paid)' : q.os === 'rejected' ? 'turned away' : q.os);
+  parts.push(`<section class="card">${eyebrow(`Self-orders from guests' phones today · ${mine.length}`)}
+    ${Object.entries(byPlace).map(([lbl, qs]) => { const t = qrTableOf(qrPlaceByPid(qs[0].p)); const o = t ? orderAt(t) : null; return `<div class="qr-card">
+      <div class="line-row"><span><b>${esc(lbl)}</b><small class="muted"> · ${pl(qs.length, 'order')} from phones${o ? ` · running bill ${money(orderTotals(o).total)}${qrPhonePaid(o) ? ` · ${money(qrPhonePaid(o))} paid on phones` : ''}` : ''}</small></span>${o && can('billing') ? btn('Bill', 'toBill', { cls: 'ghost sm', data: `data-id="${o.id}"` }) : ''}</div>
+      ${qs.map((q) => `<div class="line-row sm"><span>📱 ${fmtTime(q.at)}${q.tok ? ` · <b>Token ${esc(q.tok)}</b>` : ''}${q.name ? ` · ${esc(q.name)}` : ''} · ${(q.items || []).map((i) => `${i.q}× ${esc(i.n)}`).join(', ')}</span><small class="muted">${esc(word(q))}</small></div>`).join('')}</div>`; }).join('') || '<p class="muted sm">No self-orders yet today. They appear here as soon as a guest orders from a table / counter QR.</p>'}</section>`);
   return parts.join('');
 }
 const qrKitchenWord = (s) => ({ new: 'waiting in kitchen', cooking: 'cooking', ready: 'ready', served: 'served / collected', none: 'no kitchen' }[s] || '—');

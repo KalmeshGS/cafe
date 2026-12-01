@@ -141,12 +141,37 @@ function doRefund(o, req, by) {
 }
 
 /* ---------------- e-bill + credit reminders ---------------- */
+/** The bill as a WhatsApp message: a neat receipt in a fixed-width block (lines up on every phone) */
 function ebillText(o) {
-  const st = S.settings;
-  return [`*${st.name}*${st.gstin ? `\nGSTIN ${st.gstin}` : ''}`, `Bill #${o.no} · ${new Date(o.paidAt || Date.now()).toLocaleString()}`, '',
-    ...o.items.map((l) => `${l.name} × ${l.qty} — ${money(l.qty * l.price)}`), '',
-    ...billRows({ sub: o.subtotal ?? orderSubtotal(o), discount: o.discount || 0, tax: o.tax || 0, packing: o.packingAmt || 0, service: o.serviceAmt || 0, total: o.total }).map(([k, v]) => `${k}: ${money(v, true)}`),
-    `*Total: ${money(roundShown(o.total))}*`, o.status === 'paid' ? `Paid by ${paidByText(o)}` : '', refundedOf(o) ? `Refunded: ${money(refundedOf(o))}` : '', '', st.footer || 'Thank you, visit again!'].filter((x) => x !== '').join('\n');
+  const st = S.settings, paid = o.status === 'paid';
+  // an open bill has no saved totals yet: work them out now (it showed ₹0 before)
+  const t = paid ? { sub: o.subtotal ?? orderSubtotal(o), discount: o.discount || 0, tax: o.tax || 0, packing: o.packingAmt || 0, service: o.serviceAmt || 0, total: o.total } : orderTotals(o);
+  const W = 30;
+  const num = (n) => Number(n || 0).toLocaleString(cur().locale, { minimumFractionDigits: 0, maximumFractionDigits: cur().dec || 2 });
+  const row = (l, r) => { l = String(l); r = String(r); const room = W - r.length - 1; return (l.length > room ? l.slice(0, room - 1) + '…' : l).padEnd(room) + ' ' + r; };
+  const lines = [];
+  o.items.forEach((l) => { const name = String(l.name); lines.push(row(name, num(l.qty * l.price))); lines.push(`  ${l.qty} × ${num(l.price)}`); });
+  const money2 = billRows(t).map(([k, v]) => row(k, (v < 0 ? '-' : '') + num(Math.abs(v))));
+  const when = new Date(paid ? o.paidAt : Date.now());
+  const upi = !paid && typeof cashCfg === 'function' ? cashCfg().upiId : '';
+  return [
+    `🧾 *${st.name}*`,
+    [st.gstin ? `GSTIN ${st.gstin}` : '', st.fssai ? `FSSAI ${st.fssai}` : ''].filter(Boolean).join(' · '),
+    `${!o.token && o.table !== 'Takeaway' && typeof tableTitle === 'function' ? tableTitle(o.table) : orderLabel(o)} · Bill #${o.no}`,
+    when.toLocaleString(cur().locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    '```',
+    ...lines,
+    '-'.repeat(W),
+    ...money2,
+    '-'.repeat(W),
+    row('TOTAL', money(roundShown(t.total))),
+    '```',
+    paid ? `✅ Paid by ${paidByText(o)}` : `*Amount to pay: ${money(roundShown(t.total))}*`,
+    upi ? `💳 Pay by UPI to *${upi}*` : '',
+    refundedOf(o) ? `Refunded: ${money(refundedOf(o))}` : '',
+    '',
+    `${st.footer || 'Thank you, visit again!'} 🙏`,
+  ].filter((x) => x !== '').join('\n');
 }
 const waTo = (phone, text) => { const d = String(phone || '').replace(/\D/g, ''); return `https://wa.me/${d.length === 10 && cur().code === 'INR' ? '91' + d : d}?text=${encodeURIComponent(text)}`; };
 function creditRemindLink(name, phone) {

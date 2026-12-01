@@ -160,7 +160,7 @@ function orderEditor(p) {
       ${lines.length ? lines.map((l) => {
         const st = lineState(o, l);
         return `<div class="tline ${st.locked >= l.qty ? 'locked' : ''}">
-          <div class="tl-main"><strong>${l.seat ? `<em class="seat-tag">S${l.seat}</em> ` : ''}${esc(l.name)}</strong>
+          <div class="tl-main"><strong>${l.seat ? `<em class="seat-tag">S${l.seat}</em> ` : ''}${esc(l.name)}${l.qr ? ' <em class="qr-tag" title="Ordered by the guest from their phone">📱 QR</em>' : ''}</strong>
             <small>${money(l.price)} × ${l.qty}${st.unsent && l.hold ? ` <em class="held">${icon('clock')} ${st.unsent} held for later</em>` : st.unsent ? ` <em class="new">+${st.unsent} not sent</em>` : ''}${st.queued ? ` <em class="queued">${st.queued} in kitchen queue · can change</em>` : ''}${st.locked ? ` <em class="lockd">${icon('lock')} ${st.locked} cooking</em>` : ''}</small>
             ${l.note ? `<span class="tnote">${esc(l.note)}</span>` : ''}
             ${st.locked ? '' : `<button class="link-btn" data-act="lineNote" data-id="${l.id}">${l.note ? 'Edit instructions' : '+ Cooking instructions'}</button>`}
@@ -228,7 +228,7 @@ Views.billing = (p) => {
     bill = `<form class="card bill" data-form="pay">
       <div class="card-head">${eyebrow(`Billing · ${orderLabel(sel)} · #${sel.no}`)}<button type="button" class="icon-btn" data-act="closeBill" aria-label="Close bill">${icon('x')}</button></div>
       <h2 id="bill-total">Total ${money(t.total)}</h2>
-      <div class="bill-lines">${sel.items.map((l) => `<div class="line-row"><span>${esc(l.name)} × ${l.qty}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}</div>
+      <div class="bill-lines">${sel.items.map((l) => `<div class="line-row"><span>${esc(l.name)} × ${l.qty}${l.qr ? ' <em class="qr-tag">📱</em>' : ''}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}</div>
       <div class="line-row"><span>Subtotal</span><span>${money(t.sub)}</span></div>
       ${sel.discReq?.status === 'approved' ? `<p class="sm disc-st approved">${icon('check')} Approved discount: ${esc(sel.discReq.what)} — ${esc(sel.discReq.reason)} (${esc(sel.discReq.decidedBy || '')})</p>` : sel.discReq?.status === 'pending' ? `<p class="sm disc-st pending">${icon('clock')} Discount asked: ${esc(sel.discReq.what)} — waiting for approval</p>` : ''}
       ${loyalty().on && sel.guest?.phone && !sel.pointsUsed && pointsOf(sel.guest.phone) > 0 ? `<p class="sm">${icon('star')} ${esc(sel.guest.name || 'Guest')} has <b>${pointsOf(sel.guest.phone)} points</b> (${money(pointsOf(sel.guest.phone) * loyalty().value)}) ${btn('Use points', 'usePoints', { cls: 'ghost sm', data: `data-id="${sel.id}"` })}</p>` : sel.pointsUsed ? `<p class="sm disc-st approved">${icon('star')} ${sel.pointsUsed} points used (${money(sel.pointsUsed * loyalty().value)} off)</p>` : ''}
