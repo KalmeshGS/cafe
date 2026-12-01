@@ -2,8 +2,7 @@
 /* =========================================================
    Waiter tools
    · Guests per table + time seated
-   · Seat numbers on dishes (serve the right person, split by seat)
-   · "Often ordered with" suggestions from the café's own bills
+     · "Often ordered with" suggestions from the café's own bills
    · Hand over my tables to a colleague
    · Dish info (what's in it, veg / non-veg, allergy warnings) — press and hold a dish
    · "Rush this table" for the kitchen · "Same again" (repeat the last round)
@@ -19,13 +18,8 @@ function kotMine(k, me) {
   return k.byId ? k.byId === me.id : me.role === 'waiter';
 }
 
-/* ---------------- seats ---------------- */
-const seatOf = () => Number(App.ui.seat) || 0;
-function seatBar(o) {
-  const n = Math.max(4, Number(o?.covers) || 0, ...(o?.items || []).map((l) => Number(l.seat) || 0));
-  const cur = seatOf();
-  return `<div class="seat-bar" role="group" aria-label="Seat for new dishes"><small class="muted">Seat</small>${['', ...Array.from({ length: n }, (_, i) => i + 1)].map((s) => `<button type="button" class="seat-chip ${String(cur || '') === String(s) ? 'on' : ''}" data-act="seatPick" data-s="${s}">${s || 'Table'}</button>`).join('')}<button type="button" class="seat-chip" data-act="seatMore" aria-label="More seats">+</button></div>`;
-}
+/* seats: not used (the owner chose not to number seats) */
+const seatOf = () => 0;
 
 /* ---------------- suggestions ---------------- */
 let pairCache = { at: 0, map: null };
@@ -105,8 +99,6 @@ function handTablesSheet() {
 
 /* ---------------- actions ---------------- */
 Object.assign(Actions, {
-  seatPick(el) { App.ui.seat = el.dataset.s ? Number(el.dataset.s) : 0; render(); },
-  seatMore() { const o = currentOrder(App.params); if (!o) return toast('Add the first dish, then more seats'); o.covers = Math.max(4, Number(o.covers) || 0) + 1; App.ui.seat = o.covers; save(); },
   covers(el) { const o = currentOrder(App.params); if (!o) return; o.covers = Math.max(0, Math.min(99, (Number(o.covers) || 0) + Number(el.dataset.d))); save(); },
   dishInfo(el) { const m = byId(S.menu, el.dataset.id); if (m) openSheet(dishInfoSheet(m)); },
   addItemInfo(el) { closeSheet(); Actions.addItem(el); },
@@ -127,23 +119,6 @@ Object.assign(Actions, {
     save(); toast(`Added the last round again (${pl(sum(last.items, (i) => i.qty), 'item')}) — tap Send`);
   },
   handTablesOpen() { openSheet(handTablesSheet()); },
-  splitBySeat(el) {
-    const o = byId(S.orders, el.dataset.id); if (!o) return;
-    const seats = [...new Set(o.items.map((l) => Number(l.seat) || 0).filter(Boolean))].sort((a, b) => a - b);
-    if (seats.length < 2) return toast('Tag dishes with at least two seats first');
-    if (o.items.some((l) => l.qty > l.sent && !l.hold)) return toast('Send the new items to the kitchen first.');
-    if (!o.part) o.part = 1;
-    let part = Math.max(1, ...openOrders().filter((x) => x.table === o.table).map((x) => x.part || 1));
-    const me = Session.user();
-    seats.slice(1).forEach((s) => {
-      const lines = o.items.filter((l) => Number(l.seat) === s); if (!lines.length) return;
-      part += 1;
-      S.orders.push({ id: uid('o'), no: nextBillNo(), table: o.table, part, items: lines.map((l) => ({ ...l, id: uid('l') })), status: 'open', createdAt: Date.now(), splitOf: o.id, by: me?.name || '', byId: me?.id || null, seatBill: s });
-      o.items = o.items.filter((l) => Number(l.seat) !== s);
-    });
-    o.seatBill = seats[0];
-    closeSheet(); save(); toast(`Split into ${pl(seats.length, 'bill')} — one per seat`);
-  },
 });
 Object.assign(Forms, {
   handTables(fd) {

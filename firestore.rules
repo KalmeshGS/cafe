@@ -131,6 +131,8 @@ service cloud.firestore {
       match /taskLog/{day}     { allow read, write: if ok(cid); }
       match /guides/{id}       { allow read: if ok(cid); allow write: if can(cid, ['owner', 'manager']); }
       match /guideReads/{gid}  { allow read, write: if ok(cid); }
+      // Fridge / freezer temperature log (one document per day + 'units')
+      match /temps/{day}       { allow read, write: if can(cid, ['owner', 'manager', 'kitchen', 'captain']); }
       // Walk-in waitlist, and opening / closing checklists (one document per day)
       match /waitlist/{id} { allow read, write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain']); }
       match /checks/{day}  { allow read, write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain', 'housekeeping']); }
