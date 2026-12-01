@@ -1346,3 +1346,9 @@ body.kds-big main, body.kds-big #main { padding: 10px !important; max-width: non
 body.kds-big .kot { font-size: 19px; }
 body.kds-big .kot li { font-size: 21px; line-height: 1.4; }
 body.kds-big .kot .btn { min-height: 52px; font-size: 18px; }
+
+.hk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.hk-grid .list-btn { width: 100%; }
+.hk-grid .list-btn.due { box-shadow: inset 0 0 0 2px #d97706; }
+.hk-grid .list-btn.done small { color: #1a7f4b; }
+.dj-row { align-items: center; gap: 8px; flex-wrap: wrap; }

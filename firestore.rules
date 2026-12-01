@@ -133,6 +133,12 @@ service cloud.firestore {
       match /guideReads/{gid}  { allow read, write: if ok(cid); }
       // Fridge / freezer temperature log (one document per day + 'units')
       match /temps/{day}       { allow read, write: if can(cid, ['owner', 'manager', 'kitchen', 'captain']); }
+      // Housekeeping logs, cleaned tables, deep-cleaning jobs, supplies, lost & found — everyone on the team
+      match /hk/{day}          { allow read, write: if ok(cid); }
+      match /cleanLog/{id}     { allow read, create: if ok(cid); allow update, delete: if can(cid, ['owner', 'manager']); }
+      match /deepJobs/{id}     { allow read, create, update: if ok(cid); allow delete: if can(cid, ['owner', 'manager']); }
+      match /supplyReq/{id}    { allow read, create, update: if ok(cid); allow delete: if can(cid, ['owner', 'manager']); }
+      match /lostFound/{id}    { allow read, create, update: if ok(cid); allow delete: if can(cid, ['owner', 'manager']); }
       // Walk-in waitlist, and opening / closing checklists (one document per day)
       match /waitlist/{id} { allow read, write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain']); }
       match /checks/{day}  { allow read, write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain', 'housekeeping']); }
