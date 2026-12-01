@@ -73,8 +73,19 @@ const SPEC = [
   { key: 'stockLog', kind: 'items', coll: 'stockLog', read: ['owner', 'manager', 'kitchen'], write: ['owner', 'manager', 'kitchen'], since: { field: 'date', days: WINDOW_DAYS } },
   // Leakage check: everyone adds events, only the owner / manager can read them
   { key: 'audit', kind: 'items', coll: 'audit', read: ['owner', 'manager'], write: ALL_ROLES, since: { field: 'date', days: WINDOW_DAYS } },
+  // Customer QR ordering (qr.js): printed QR places (doc id = secret key), public settings / menu / today's
+  // finished items / the café's ONE UPI ID, today's staff code, checked tables & rooms, running bills on phones
+  { key: 'qrPlaces', kind: 'items', coll: 'qrPub', read: FLOOR_ROLES, write: ['owner', 'manager'] },
+  { key: 'qrCfg', kind: 'doc', path: ['public', 'qr'], read: ALL_ROLES, write: ['owner', 'manager'] },
+  { key: 'payCfg', kind: 'doc', path: ['public', 'pay'], read: ALL_ROLES, write: ['owner'] },
+  { key: 'qrDayDoc', kind: 'doc', path: ['public', 'day'], read: FLOOR_ROLES, write: ['owner', 'manager', 'cashier'] },
+  { key: 'pubMenu', kind: 'doc', path: ['public', 'menu'], read: ['owner', 'manager', 'kitchen'], write: ['owner', 'manager', 'kitchen'] },
+  { key: 'pubAvail', kind: 'doc', path: ['public', 'avail'], read: [...FLOOR_ROLES, 'kitchen'], write: [...FLOOR_ROLES, 'kitchen'] },
+  { key: 'qrCode', kind: 'doc', path: ['meta', 'qrCode'], read: FLOOR_ROLES, write: FLOOR_ROLES },
+  { key: 'qrVisit', kind: 'map', coll: 'qrVisit', read: FLOOR_ROLES, write: FLOOR_ROLES },
+  { key: 'qrBill', kind: 'map', coll: 'qrBill', read: FLOOR_ROLES, write: FLOOR_ROLES },
 ];
-const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads', 'temps', 'hk', 'cleanLog', 'deepJobs', 'supplyReq', 'lostFound']; // need the v3.3 security rules
+const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads', 'temps', 'hk', 'cleanLog', 'deepJobs', 'supplyReq', 'lostFound', 'qrPlaces', 'qrCfg', 'payCfg', 'qrDayDoc', 'pubMenu', 'pubAvail', 'qrCode', 'qrVisit', 'qrBill']; // need the v3.3 security rules
 
 /* ---------------- small helpers ---------------- */
 function canon(v) { // JSON with sorted keys, so the same data always gives the same text
@@ -211,9 +222,13 @@ function writable(spec) { const r = Cloud.me && Cloud.me.active !== false ? Clou
 function readable(spec, r) { return spec.read.includes(r); }
 
 const chunkOf = (ops, i) => ops.slice(i, i + 400);
-async function pushNow() {
-  if (!Cloud.cid || !Cloud.me) return;
-  const ops = [];
+/** Save every change. `extra` = writes that must succeed together with them (e.g. a QR order sent to the kitchen
+    once only): they go first in the same batch, and the whole batch is refused if one of them is. Returns true when saved. */
+async function pushNow(extra = []) {
+  if (!Cloud.cid || !Cloud.me) return false;
+  if (typeof qrBeforePush === 'function') { try { qrBeforePush(); } catch (e) { console.warn('qr', e); } }
+  const ops = [...extra];
+  let ok = true;
   for (const spec of SPEC) {
     if (!writable(spec)) continue;
     if (Cloud.rulesOutdated && NEW_RULE_KEYS.includes(spec.key)) continue; // would make the whole save fail
@@ -251,12 +266,14 @@ async function pushNow() {
     chunkOf(ops, i).forEach(([op, ref, data]) => (op === 'set' ? b.set(ref, data) : op === 'update' ? b.update(ref, data) : b.delete(ref)));
     const chunk = ops.slice(i, i + 400);
     try { await b.commit(); } catch (e) {
-      console.warn('save failed', e);
+      console.warn('save failed', e); ok = false;
+      if (i === 0 && extra.length) { await reloadRecords(chunk); continue; } // the caller tells the person what happened
       toast(e.code === 'permission-denied' && chunk.some(([, ref]) => ref.path.includes('/kots/'))
         ? 'Not changed — the kitchen has already started cooking it.' : `Couldn't save online — ${friendly(e)}`);
       await reloadRecords(chunk); // put back what the server really has
     }
   }
+  return ok;
 }
 /** After a refused save, re-read those records so this screen matches the server again */
 async function reloadRecords(chunk) {
@@ -277,6 +294,8 @@ async function reloadRecords(chunk) {
 let pushTimer = null;
 Cloud.push = () => { clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 120); };
 Cloud.flush = async () => { clearTimeout(pushTimer); await pushNow(); };
+/** Save now, together with writes that must not happen twice (see pushNow) */
+Cloud.pushWith = async (extra) => { clearTimeout(pushTimer); return pushNow(extra); };
 
 function upsert(list, item) {
   const old = list.find((x) => x.id === item.id);

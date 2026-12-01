@@ -11,7 +11,13 @@
    ========================================================= */
 const BILL_ROLES = ['owner', 'manager', 'cashier'];
 const canBill = () => BILL_ROLES.includes(Session.role());
-const cashCfg = () => ({ upiId: '', upiName: '', upiRef: true, refundLimit: 500, ...(S.settings?.cashCfg || {}) });
+/** Payment settings. The UPI ID is the café's ONE UPI ID (QR ordering → Payments; only the owner sets it) */
+const cashCfg = () => {
+  const c = { upiId: '', upiName: '', upiRef: true, refundLimit: 500, ...(S.settings?.cashCfg || {}) };
+  const p = S.payCfg;
+  if (p && p.vpa) { c.upiId = p.vpa; c.upiName = p.pn || c.upiName; }
+  return c;
+};
 const NOTES = [500, 200, 100, 50, 20, 10, 5, 2, 1];
 
 /* ---------------- note-by-note count ---------------- */
@@ -93,8 +99,8 @@ function cashCfgSheet() {
   const c = cashCfg();
   return `${sheetHead('Payments', 'UPI QR, payment check, refunds')}
     <form class="form" data-form="cashCfg">
-      <div class="row-2"><label class="field"><span>UPI ID (VPA)</span><input name="upiId" value="${esc(c.upiId)}" placeholder="e.g. mycafe@okaxis" maxlength="60"></label>
-      <label class="field"><span>Name shown in the UPI app</span><input name="upiName" value="${esc(c.upiName || S.settings?.name || '')}" maxlength="40"></label></div>
+      <div class="line-row"><span>Café's UPI ID <small class="muted">· one UPI ID for the whole app (counter QR and phone payments)</small></span><b>${c.upiId ? esc(Session.role() === 'owner' ? c.upiId : (typeof qrMaskVpa === 'function' ? qrMaskVpa(c.upiId) : c.upiId)) : '—'}</b></div>
+      ${Session.role() === 'owner' ? `<div class="btn-row tight">${btn(c.upiId ? 'Change UPI ID' : 'Add UPI ID', 'qrUpiOpen', { cls: 'ghost sm', ic: 'key' })}</div>` : '<p class="muted sm">Only the owner can add or change the UPI ID.</p>'}
       <label class="check"><input type="checkbox" name="upiRef" ${c.upiRef ? 'checked' : ''}><span>Ask for the last 4 digits of the UPI reference before marking a UPI bill paid</span></label>
       <label class="field"><span>Refunds above this need a manager's OK (₹)</span><input name="refundLimit" type="number" min="0" value="${c.refundLimit}"></label>
       <button class="btn primary block" type="submit">Save</button></form>`;
@@ -198,7 +204,8 @@ Object.assign(Forms, {
   },
   cashCfg(fd) {
     if (!['owner', 'manager'].includes(Session.role())) return;
-    S.settings.cashCfg = { upiId: String(fd.get('upiId') || '').trim().slice(0, 60), upiName: String(fd.get('upiName') || '').trim().slice(0, 40), upiRef: fd.get('upiRef') === 'on', refundLimit: Math.max(0, Number(fd.get('refundLimit')) || 0) };
+    const old = S.settings.cashCfg || {};
+    S.settings.cashCfg = { ...(old.upiId ? { upiId: old.upiId, upiName: old.upiName || '' } : {}), upiRef: fd.get('upiRef') === 'on', refundLimit: Math.max(0, Number(fd.get('refundLimit')) || 0) };
     closeSheet(); save(); toast('Payment settings saved');
   },
   refund(fd, form) {

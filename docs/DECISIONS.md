@@ -21,10 +21,23 @@ Where the spec ("Cafe Journal — Adaptive Business Setup: Research & Build Spec
 | D-13 | Menu import: paste from Excel / Google Sheets (tab or comma separated), a CSV file, or a photo of the printed menu (on-device OCR). A line without a price becomes a category heading. `.xlsx` files are asked to be saved as CSV. | §14.4 `menu_import` (Phase 1). It needs no paid AI and no upload, and it reuses the existing photo reader. |
 | D-14 | Dashboard: a **Money received today** section splits takings by payment type: Cash, UPI/wallet and Card, plus any other method found on today's bills. | Owner request (22 Nov 2026). |
 
+## Customer QR ordering (Part 2 spec, 27 Nov 2026) — done
+
+| # | Decision | Why |
+|---|----------|-----|
+| D-15 | Customers write **straight to Firestore over REST** (no login, no SDK), checked field-by-field by `firestore.rules`: the place's secret QR key, QR on and not paused, the day opened, the phone inside the café (GPS distance in the rules, or today's staff code), at most one order per place every 3 s (`qrRate`, same batch), the exact fields allowed. The Cloudflare Worker is not needed. | The spec's Worker path needs a Google service-account key with full database access stored in Cloudflare. The rules can check everything that matters, and money still needs a staff tap, so the risk a Worker removes (spam) is small. App Check is used by the page only if the café switches on enforcement. |
+| D-16 | **Kitchen gate** in the rules: a pay-first order reaches `released` only together with `paid`, set only by owner / manager / cashier; a pay-at-end order only by owner / manager / captain / waiter (cashier if allowed). `rel` can be written once, so the same order can never be sent twice. The bill, kitchen ticket, token and the QR order update go in **one batch** (`Cloud.pushWith`). | Spec §6, §6.2. |
+| D-17 | **One UPI ID** for the whole app (`public/pay`): only the owner adds / changes it (password again, ₹1 test, bank name recorded); a change switches phone payments off until the new test, writes the change history and tells all staff. The cashier's exact-amount UPI QR uses the same ID (the old cashier-screen UPI ID moves there once). | Spec §7.0, owner request (1 Dec 2026). |
+| D-18 | QR ordering opens for the day with the cash drawer (or "Open now"), and closes at day closing (`public/day`). | Suggestion 6, approved 1 Dec 2026. |
+| D-19 | Customer status by **polling** (every 4 s while something is happening), not live listeners; the page is ~70 KB with no Firebase library. The QR image library loads only for "pay from another phone". | Suggestion 9: cheap phones, slow data. |
+| D-20 | Customers' mobile numbers go to `qrContacts` (owner / manager only); orders keep a masked number. The owner's / manager's app links them to the bill → Guests & loyalty (points shown on the phone). Offers only when ticked. GPS coordinates are wiped from the order when staff handle it. | Spec §12.4 (DPDP). |
+| D-21 | Mobile number: required at tables, optional at the counter / parcel point (owner can change both). | Suggestion 8. |
+| D-22 | Also built: pay-my-share at pay-at-end tables (`qrPays`, cashier confirms, shown on the bill), door waitlist QR (`qrWait` → the existing waitlist, "table ready" on the phone), takeaway pickup time, 60-second cancel, rooms (check in / out on the place), languages (English, ಕನ್ನಡ, हिन्दी), "goes well with", "same as last time", ready time, stars after the food, a built-in customer phone in the guest demo / offline version. | Suggestions 2–11, approved 1 Dec 2026. Gateway (Q4) stays later. |
+
 ## Answers assumed for §15 "Open questions" (change any time)
 
 - Backend: **stay on Firebase** (Auth + Firestore). It already runs live.
-- QR menu / online ordering page: **later** (Phase 2/3).
+- QR menu / online ordering page: **built** (D-15 to D-22).
 - Printers: plan for **58 mm Bluetooth** first.
 - Paid modules: **none for now**. Flags don't check a plan yet.
 - Languages: **English first**. Kannada is next, and the question is already asked in setup.

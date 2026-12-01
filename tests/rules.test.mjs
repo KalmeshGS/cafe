@@ -1,6 +1,6 @@
 // Every role × every important action, straight against firestore.rules (Firebase rules emulator)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 import fs from 'node:fs';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-cafe', firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 } });
@@ -41,9 +41,44 @@ async function seed() {
     for (const r of [...ROLES, 'other']) await setDoc(doc(db, 'profiles', 'u_' + r), { cafeId: C });
     await setDoc(doc(db, 'loginIndex', 'l_waiter'), { cid: C });
     await setDoc(doc(db, 'cafes', C, 'menu', 'm1'), { id: 'm1', name: 'Tea', cat: 'Drinks', price: 20, available: true });
+    // customer QR ordering: switched on, day opened, café location, places, today's staff code
+    await setDoc(doc(db, 'cafes', C, 'public', 'day'), { openMs: Date.now() - 3600e3, closeMs: 0 });
+    await setDoc(doc(db, 'cafes', C, 'public', 'qr'), { on: true, paused: false, geo: GEO, codeOn: true, upiOn: true, maxItems: 30, maxValue: 3000 });
+    await setDoc(doc(db, 'cafes', C, 'meta', 'qrCode'), { code: '4821', exp: Date.now() + 3600e3 });
+    for (const [k, p] of Object.entries(PLACES)) await setDoc(doc(db, 'cafes', C, 'qrPub', k), p);
+    await setDoc(doc(db, 'cafes', C, 'qrVisit', 'p_room'), { occ: true });
+    await setDoc(doc(db, 'cafes', C, 'qrOrders', 'q_upi'), { ...qrOrder('k_cnt', 'p_cnt', 'cpre', { pay: 'upi' }), at: Timestamp.fromMillis(Date.now() - 5000) });
+    await setDoc(doc(db, 'cafes', C, 'qrOrders', 'q_old'), { ...qrOrder('k_cnt', 'p_cnt', 'cpre'), at: Timestamp.fromMillis(Date.now() - 120000) });
+    await setDoc(doc(db, 'cafes', C, 'qrOrders', 'q_tab'), { ...qrOrder('k_tab', 'p_tab', 'tpost', { os: 'await', ps: 'later', pay: 'later' }), at: Timestamp.fromMillis(Date.now() - 5000) });
+    await setDoc(doc(db, 'cafes', C, 'qrOrders', 'q_rel'), { ...qrOrder('k_cnt', 'p_cnt', 'cpre', { os: 'released', ps: 'paid', rel: 'u_cashier:1' }), at: Timestamp.fromMillis(Date.now() - 5000) });
+    await setDoc(doc(db, 'cafes', C, 'qrPays', 'y1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', amt: 100, utr: '', at: Timestamp.fromMillis(Date.now() - 5000), st: 'claimed', dev: 'd' });
+    await setDoc(doc(db, 'cafes', C, 'qrWait', 'w0'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 2, at: Timestamp.fromMillis(Date.now() - 5000), st: 'waiting' });
+    await setDoc(doc(db, 'cafes', C, 'qrWait', 'w1x'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 2, at: Timestamp.fromMillis(Date.now() - 5000), st: 'listed' });
+    await setDoc(doc(db, 'cafes', C, 'qrCalls', 'c1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', type: 'water', at: Timestamp.fromMillis(Date.now() - 5000), st: 'open', dev: 'd', via: 'code', scode: '4821' });
   });
 }
 
+const GEO = { lat: 12.9716, lng: 77.5946, r: 100, cos: 0.9745 };
+const PLACES = {
+  k_cnt: { id: 'k_cnt', pid: 'p_cnt', label: 'Counter', type: 'counter', mode: 'cpre', on: true },
+  k_tab: { id: 'k_tab', pid: 'p_tab', label: 'T4', type: 'table', table: 'T4', mode: 'tpost', on: true },
+  k_room: { id: 'k_room', pid: 'p_room', label: 'Room 204', type: 'room', mode: 'room', on: true },
+  k_room2: { id: 'k_room2', pid: 'p_room2', label: 'Room 205', type: 'room', mode: 'room', on: true },
+  k_door: { id: 'k_door', pid: 'p_door', label: 'Door', type: 'door', mode: 'wait', on: true },
+  k_off: { id: 'k_off', pid: 'p_off', label: 'Old', type: 'counter', mode: 'cpre', on: false },
+};
+const NEAR = { lat: 12.9719, lng: 77.5947, acc: 20 }, FAR = { lat: 12.99, lng: 77.6, acc: 20 };
+function qrOrder(k, p, mode, extra = {}) {
+  return { k, p, lbl: PLACES[k]?.label || 'X', mode, pay: 'counter', items: [{ i: 'm1', n: 'Tea', q: 1, p: 20 }], sub: 20, tax: 1, total: 21, code: '1234', via: 'gps', gps: NEAR, os: 'placed', ps: 'unpaid', dev: 'dev1', ...extra };
+}
+/** A customer's phone places an order: the order + the place's rate-limit stamp in one batch */
+function placeOrder(db, id, k, p, mode, extra = {}, opt = {}) {
+  const b = writeBatch(db);
+  if (!opt.noRate) b.set(ref(db, 'qrRate', p), { o: serverTimestamp() }, { merge: true });
+  b.set(ref(db, 'qrOrders', id), { ...qrOrder(k, p, mode, extra), at: serverTimestamp() });
+  if (opt.contact) b.set(ref(db, 'qrContacts', id), { ph: '9876543210', name: 'Asha', offers: false, at: serverTimestamp() });
+  return b.commit();
+}
 const results = []; let fails = 0;
 async function check(label, who, allowed, fn) {
   await seed();
@@ -156,6 +191,65 @@ await each('log the washroom / sanitising', ALL, (db) => setDoc(ref(db, 'hk', '2
 await each('record a cleaned table', ALL, (db) => setDoc(ref(db, 'cleanLog', 'cl1'), { id: 'cl1', table: 'T1', dirtyAt: now - 6e5, cleanedAt: now, by: 'x' }));
 await each('ask for cleaning supplies', ALL, (db) => setDoc(ref(db, 'supplyReq', 'sp1'), { id: 'sp1', item: 'Floor cleaner', status: 'open', at: now }));
 await each('record lost & found', ALL, (db) => setDoc(ref(db, 'lostFound', 'lf1'), { id: 'lf1', what: 'Umbrella', status: 'found', at: now }));
+
+// ---------------- customer QR ordering (customers are not signed in) ----------------
+const ANY = [...ROLES, 'locked', 'outsider', 'anon'];
+await each('QR: order at the counter from inside the café', ANY, (db) => placeOrder(db, 'qn1', 'k_cnt', 'p_cnt', 'cpre'));
+await each('QR: order from FAR away (photo of the QR at home)', [], (db) => placeOrder(db, 'qn2', 'k_cnt', 'p_cnt', 'cpre', { gps: FAR }));
+await each('QR: order with today\'s staff code (no GPS)', ANY, (db) => placeOrder(db, 'qn3', 'k_cnt', 'p_cnt', 'cpre', { via: 'code', scode: '4821', gps: null }));
+await each('QR: order with a WRONG staff code', [], (db) => placeOrder(db, 'qn4', 'k_cnt', 'p_cnt', 'cpre', { via: 'code', scode: '0000', gps: null }));
+await each('QR: order without the rate-limit stamp', [], (db) => placeOrder(db, 'qn5', 'k_cnt', 'p_cnt', 'cpre', {}, { noRate: true }));
+await each('QR: order straight to "released" (skip payment)', [], (db) => placeOrder(db, 'qn6', 'k_cnt', 'p_cnt', 'cpre', { os: 'released', ps: 'paid' }));
+await each('QR: order when the day is closed', [], async (db) => { await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'cafes', C, 'public', 'day'), { openMs: Date.now() - 3600e3, closeMs: Date.now() - 60e3 })); return placeOrder(db, 'qnc', 'k_cnt', 'p_cnt', 'cpre'); });
+await each('QR: order while PAUSED', [], async (db) => { await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'cafes', C, 'public', 'qr'), { paused: true })); return placeOrder(db, 'qnp', 'k_cnt', 'p_cnt', 'cpre'); });
+await each('QR: order on a switched-off / old QR', [], (db) => placeOrder(db, 'qn7', 'k_off', 'p_off', 'cpre'));
+await each('QR: order with a made-up key', [], (db) => placeOrder(db, 'qn8', 'k_nope', 'p_cnt', 'cpre'));
+await each('QR: pay-at-end table order waits for staff', ANY, (db) => placeOrder(db, 'qn9', 'k_tab', 'p_tab', 'tpost', { os: 'await', ps: 'later', pay: 'later' }));
+await each('QR: room order while checked in', ANY, (db) => placeOrder(db, 'qn10', 'k_room', 'p_room', 'room', { os: 'await', ps: 'later', pay: 'later' }));
+await each('QR: room order when NOT checked in', [], (db) => placeOrder(db, 'qn11', 'k_room2', 'p_room2', 'room', { os: 'await', ps: 'later', pay: 'later' }));
+await each('QR: order above the maximum value', [], (db) => placeOrder(db, 'qn12', 'k_cnt', 'p_cnt', 'cpre', { total: 99999 }));
+await each('QR: order with extra fields', [], (db) => placeOrder(db, 'qn13', 'k_cnt', 'p_cnt', 'cpre', { price: 1 }));
+await each('QR: order + mobile number together', ANY, (db) => placeOrder(db, 'qn14', 'k_cnt', 'p_cnt', 'cpre', { ph: '98*****210' }, { contact: true }));
+await each('QR: attach a mobile to SOMEONE ELSE\'s order', [], (db) => setDoc(ref(db, 'qrContacts', 'q_upi'), { ph: '9876543210', name: 'x', offers: true, at: serverTimestamp() }));
+await each('QR: read customers\' mobile numbers', ['owner', 'manager'], (db) => getDoc(ref(db, 'qrContacts', 'q_upi')));
+await each('QR: customer checks their own order', ANY, (db) => getDoc(ref(db, 'qrOrders', 'q_upi')));
+await each('QR: list all QR orders', FLOOR, (db) => getDocs(collection(db, 'cafes', C, 'qrOrders')));
+await each('QR: customer taps "I\'ve paid" (UPI)', ANY, (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { ps: 'claimed', utr: '412345678901' }));
+await each('QR: customer marks their own order PAID', ['owner', 'manager', 'cashier'], (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { ps: 'paid' }));
+await each('QR: customer switches to pay at counter', ANY, (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { pay: 'counter' }));
+await each('QR: customer cancels within a minute', ANY, (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { os: 'cancelled' }));
+await each('QR: customer cancels after 2 minutes', ['owner', 'manager', 'cashier', 'waiter', 'captain'], (db) => updateDoc(ref(db, 'qrOrders', 'q_old'), { os: 'cancelled' }));
+await each('QR: cashier takes the money → kitchen', ['owner', 'manager', 'cashier'], (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { os: 'released', ps: 'paid', rel: 'x:1', meth: 'upi' }));
+await each('QR: send an UNPAID counter order to the kitchen', [], (db) => updateDoc(ref(db, 'qrOrders', 'q_upi'), { os: 'released', rel: 'x:1' }));
+await each('QR: staff check the table → kitchen', ['owner', 'manager', 'waiter', 'captain'], (db) => updateDoc(ref(db, 'qrOrders', 'q_tab'), { os: 'released', rel: 'x:1', by: 'u' }));
+await each('QR: staff turn a table order away', FLOOR, (db) => updateDoc(ref(db, 'qrOrders', 'q_tab'), { os: 'rejected', rsn: 'Table empty', by: 'u' }));
+await each('QR: send to the kitchen a SECOND time', [], (db) => updateDoc(ref(db, 'qrOrders', 'q_rel'), { rel: 'u_waiter:2', oid: 'o2' }));
+await each('QR: kitchen status shown to the customer', FLOOR, (db) => updateDoc(ref(db, 'qrOrders', 'q_rel'), { kst: 'ready' }));
+await each('QR: guest gives 5 stars', ANY, (db) => updateDoc(ref(db, 'qrOrders', 'q_rel'), { fb: { s: 5, t: 'Lovely' } }));
+await each('QR: guest gives 9 stars', [], (db) => updateDoc(ref(db, 'qrOrders', 'q_rel'), { fb: { s: 9 } }));
+await each('QR: delete a QR order', [], (db) => deleteDoc(ref(db, 'qrOrders', 'q_upi')));
+await each('QR: set the café\'s UPI ID', ['owner'], (db) => setDoc(ref(db, 'public', 'pay'), { vpa: 'mycafe@ybl', pn: 'My Cafe', ok: false }));
+await each('QR: set a badly formed UPI ID', [], (db) => setDoc(ref(db, 'public', 'pay'), { vpa: 'not a upi id', pn: 'x' }));
+await each('QR: change QR settings (pause, timers)', ['owner', 'manager'], (db) => setDoc(ref(db, 'public', 'qr'), { on: true, paused: true }));
+await each('QR: open / close QR orders for the day', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'public', 'day'), { openMs: now, closeMs: 0 }));
+await each('QR: publish the menu with prices', ['owner', 'manager', 'kitchen'], (db) => setDoc(ref(db, 'public', 'menu'), { items: [] }));
+await each('QR: publish today\'s finished items', [...FLOOR, 'kitchen'], (db) => setDoc(ref(db, 'public', 'avail'), { out: ['m1'] }));
+await each('QR: read the public menu', ANY, (db) => getDoc(ref(db, 'public', 'menu')));
+await each('QR: make / regenerate a table QR', ['owner', 'manager'], (db) => setDoc(ref(db, 'qrPub', 'k_new'), { id: 'k_new', pid: 'p_new', label: 'T9', type: 'table', mode: 'tpost', on: true }));
+await each('QR: open a scanned QR', ANY, (db) => getDoc(ref(db, 'qrPub', 'k_cnt')));
+await each('QR: list every QR key', FLOOR, (db) => getDocs(collection(db, 'cafes', C, 'qrPub')));
+await each('QR: read today\'s staff code', FLOOR, (db) => getDoc(ref(db, 'meta', 'qrCode')));
+await each('QR: check a room in', FLOOR, (db) => setDoc(ref(db, 'qrVisit', 'p_room2'), { occ: true }));
+await each('QR: call waiter from the table', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_tab'), { c: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrCalls', 'cn1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', type: 'waiter', at: serverTimestamp(), st: 'open', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
+await each('QR: mark a call done', FLOOR, (db) => updateDoc(ref(db, 'qrCalls', 'c1'), { st: 'done', by: 'x', doneAt: now }));
+await each('QR: join the waitlist at the door', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_door'), { w: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrWait', 'wn1'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 4, at: serverTimestamp(), st: 'waiting', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
+await each('QR: put a door guest on the waitlist (once)', FLOOR, (db) => updateDoc(ref(db, 'qrWait', 'w0'), { st: 'listed', upd: now }));
+await each('QR: put them on the waitlist AGAIN', [], (db) => updateDoc(ref(db, 'qrWait', 'w1x'), { st: 'listed', upd: now }));
+await each('QR: pay my share at a pay-at-end table', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_tab'), { c: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrPays', 'yn1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', amt: 150, utr: '', share: true, at: serverTimestamp(), st: 'claimed', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
+await each('QR: confirm a guest\'s phone payment', ['owner', 'manager', 'cashier'], (db) => updateDoc(ref(db, 'qrPays', 'y1'), { st: 'ok', by: 'x', upd: now }));
+await each('QR: save a paid QR bill', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'orders', 'o_qr'), paid('o_qr', 'upi', { channel: 'qr' })));
+await each('QR: link a QR customer to a paid bill', ['owner', 'manager'], (db) => updateDoc(ref(db, 'orders', 'o_paid'), { guest: { name: 'Asha', phone: '9876543210' } }));
+await each('QR: publish a table\'s running bill', FLOOR, (db) => setDoc(ref(db, 'qrBill', 'k_tab'), { items: [], total: 0 }));
 
 await env.cleanup();
 const byLabel = {};
