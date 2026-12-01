@@ -69,14 +69,14 @@ const PLACES = {
 };
 const NEAR = { lat: 12.9719, lng: 77.5947, acc: 20 }, FAR = { lat: 12.99, lng: 77.6, acc: 20 };
 function qrOrder(k, p, mode, extra = {}) {
-  return { k, p, lbl: PLACES[k]?.label || 'X', mode, pay: 'counter', items: [{ i: 'm1', n: 'Tea', q: 1, p: 20 }], sub: 20, tax: 1, total: 21, code: '1234', via: 'gps', gps: NEAR, os: 'placed', ps: 'unpaid', dev: 'dev1', ...extra };
+  return { k, p, lbl: PLACES[k]?.label || 'X', mode, pay: 'counter', items: [{ i: 'm1', n: 'Tea', q: 1, p: 20 }], sub: 20, tax: 1, total: 21, code: '1234', name: 'Asha', ph: '98*****210', via: 'gps', gps: NEAR, os: 'placed', ps: 'unpaid', dev: 'dev1', ...extra };
 }
 /** A customer's phone places an order: the order + the place's rate-limit stamp in one batch */
 function placeOrder(db, id, k, p, mode, extra = {}, opt = {}) {
   const b = writeBatch(db);
   if (!opt.noRate) b.set(ref(db, 'qrRate', p), { o: serverTimestamp() }, { merge: true });
   b.set(ref(db, 'qrOrders', id), { ...qrOrder(k, p, mode, extra), at: serverTimestamp() });
-  if (opt.contact) b.set(ref(db, 'qrContacts', id), { ph: '9876543210', name: 'Asha', offers: false, at: serverTimestamp() });
+  if (opt.contact !== false) b.set(ref(db, 'qrContacts', id), { ph: '9876543210', name: 'Asha', offers: false, at: serverTimestamp() });
   return b.commit();
 }
 const results = []; let fails = 0;
@@ -212,6 +212,9 @@ await each('QR: room order when NOT checked in', [], (db) => placeOrder(db, 'qn1
 await each('QR: order above the maximum value', [], (db) => placeOrder(db, 'qn12', 'k_cnt', 'p_cnt', 'cpre', { total: 99999 }));
 await each('QR: order with extra fields', [], (db) => placeOrder(db, 'qn13', 'k_cnt', 'p_cnt', 'cpre', { price: 1 }));
 await each('QR: order + mobile number together', ANY, (db) => placeOrder(db, 'qn14', 'k_cnt', 'p_cnt', 'cpre', { ph: '98*****210' }, { contact: true }));
+await each('QR: order WITHOUT a mobile number', [], (db) => placeOrder(db, 'qn15', 'k_cnt', 'p_cnt', 'cpre', {}, { contact: false }));
+await each('QR: order WITHOUT a name', [], (db) => placeOrder(db, 'qn16', 'k_cnt', 'p_cnt', 'cpre', { name: '' }));
+await each('QR: alcohol order with "I am 18+" ticked', ANY, (db) => placeOrder(db, 'qn17', 'k_cnt', 'p_cnt', 'cpre', { adult: true }));
 await each('QR: attach a mobile to SOMEONE ELSE\'s order', [], (db) => setDoc(ref(db, 'qrContacts', 'q_upi'), { ph: '9876543210', name: 'x', offers: true, at: serverTimestamp() }));
 await each('QR: read customers\' mobile numbers', ['owner', 'manager'], (db) => getDoc(ref(db, 'qrContacts', 'q_upi')));
 await each('QR: customer checks their own order', ANY, (db) => getDoc(ref(db, 'qrOrders', 'q_upi')));
@@ -244,7 +247,8 @@ await each('QR: read today\'s staff code', FLOOR, (db) => getDoc(ref(db, 'meta',
 await each('QR: check a room in', FLOOR, (db) => setDoc(ref(db, 'qrVisit', 'p_room2'), { occ: true }));
 await each('QR: call waiter from the table', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_tab'), { c: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrCalls', 'cn1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', type: 'waiter', at: serverTimestamp(), st: 'open', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
 await each('QR: mark a call done', FLOOR, (db) => updateDoc(ref(db, 'qrCalls', 'c1'), { st: 'done', by: 'x', doneAt: now }));
-await each('QR: join the waitlist at the door', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_door'), { w: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrWait', 'wn1'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 4, at: serverTimestamp(), st: 'waiting', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
+await each('QR: join the waitlist at the door', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_door'), { w: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrWait', 'wn1'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 4, ph: '9876543210', at: serverTimestamp(), st: 'waiting', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
+await each('QR: join the waitlist WITHOUT a mobile', [], (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_door'), { w: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrWait', 'wn2'), { k: 'k_door', p: 'p_door', name: 'Rao', n: 4, at: serverTimestamp(), st: 'waiting', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });
 await each('QR: put a door guest on the waitlist (once)', FLOOR, (db) => updateDoc(ref(db, 'qrWait', 'w0'), { st: 'listed', upd: now }));
 await each('QR: put them on the waitlist AGAIN', [], (db) => updateDoc(ref(db, 'qrWait', 'w1x'), { st: 'listed', upd: now }));
 await each('QR: pay my share at a pay-at-end table', ANY, (db) => { const b = writeBatch(db); b.set(ref(db, 'qrRate', 'p_tab'), { c: serverTimestamp() }, { merge: true }); b.set(ref(db, 'qrPays', 'yn1'), { k: 'k_tab', p: 'p_tab', lbl: 'T4', amt: 150, utr: '', share: true, at: serverTimestamp(), st: 'claimed', dev: 'd', via: 'gps', gps: NEAR }); return b.commit(); });

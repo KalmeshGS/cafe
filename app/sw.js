@@ -1,5 +1,5 @@
 /* Cafe Journal service worker — makes the app work offline */
-const CACHE = 'cafe-journal-v70';
+const CACHE = 'cafe-journal-v72';
 const ASSETS = ['./', 'index.html', 'app.css', 'js/guard.js', 'js/core.js', 'js/businessProfile.config.js', 'js/profile.js', 'js/data.js', 'js/views.js', 'js/main.js', 'js/staff.js', 'js/onboarding.js', 'js/bizsetup.js', 'js/auth.js', 'js/tables.js', 'js/tokens.js', 'js/recipes.js', 'js/import.js', 'js/files.js', 'js/menuimport.js', 'js/report.js', 'js/library.js', 'js/costing.js', 'js/floor.js', 'js/captain.js', 'js/service.js', 'js/owner.js', 'js/manager.js', 'js/cashier.js', 'js/waiter.js', 'js/kitchen.js', 'js/housekeeping.js', 'js/scan.js', 'js/periods.js', 'js/ai-config.js', 'js/assistant.js', 'js/inbox.js', 'vendor/firebase.js', 'js/firebase-config.js', 'js/cloud.js', 'js/guest.js', 'js/branches.js', 'js/qr.js',
   'manifest.webmanifest', '../assets/fonts/marcellus-400.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
