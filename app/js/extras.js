@@ -109,13 +109,13 @@ function servicesPicker() {
   const { on } = svcState();
   const all = [...new Set([...Object.keys(ADD_FEATURE), ...[...on].filter((l) => REMOVE_FEATURE[l]), ...on])].filter((l) => l !== ALWAYS_ON && (ADD_FEATURE[l] || REMOVE_FEATURE[l] || on.has(l)));
   const tile = (l) => { const isOn = on.has(l); const fixed = isOn ? !REMOVE_FEATURE[l] : !ADD_FEATURE[l];
-    return `<label class="svc ${isOn ? 'is-on' : ''} ${fixed ? 'fixed' : ''}"><input type="checkbox" name="svc" value="${esc(l)}" ${isOn ? 'checked' : ''} ${fixed ? 'disabled' : ''}><span class="svc-ic">${icon(SERVICE_INFO[l]?.[0] || 'check')}</span><span><b>${esc(l)}</b><small>${esc(SERVICE_INFO[l]?.[1] || '')}</small></span><em class="svc-tag">${fixed ? 'Set in business setup' : `<span class="on-t">${icon('check')} On</span><span class="off-t">${icon('plus')} Add</span>`}</em></label>`; };
+    return `<label class="svp ${isOn ? 'is-on' : ''} ${fixed ? 'fixed' : ''}"><input type="checkbox" name="svc" value="${esc(l)}" ${isOn ? 'checked' : ''} ${fixed ? 'disabled' : ''}><span class="svc-ic">${icon(SERVICE_INFO[l]?.[0] || 'check')}</span><span><b>${esc(l)}</b><small>${esc(SERVICE_INFO[l]?.[1] || '')}</small></span><em class="svc-tag">${fixed ? 'Set in business setup' : `<span class="on-t">${icon('check')} On</span><span class="off-t">${icon('plus')} Add</span>`}</em></label>`; };
   const onList = all.filter((l) => on.has(l)), offList = all.filter((l) => !on.has(l));
   return `<form class="form svc-pick" data-form="svcPick">
     <input type="hidden" name="was" value="${esc(JSON.stringify(onList))}">
     ${offList.length ? `<p class="eyebrow">You can add</p><div class="svc-grid">${offList.map(tile).join('')}</div>` : ''}
     <p class="eyebrow">In your app now · untick to remove</p><div class="svc-grid">${onList.map(tile).join('')}
-      <div class="svc is-on fixed"><span class="svc-ic">${icon('check')}</span><span><b>${esc(ALWAYS_ON)}</b><small>Always part of your app</small></span><em class="svc-tag">Always on</em></div></div>
+      <div class="svp is-on fixed"><span class="svc-ic">${icon('check')}</span><span><b>${esc(ALWAYS_ON)}</b><small>Always part of your app</small></span><em class="svc-tag">Always on</em></div></div>
     <p class="muted sm">${icon('lock')} Removing a service only hides its screens — bills, stock and other records are kept. Tick it again any time and everything is back.</p>
     <div class="form-actions">${S.settings.servicesPicked ? '<span></span>' : btn('Not now', 'svcLater', { cls: 'ghost' })}<button class="btn primary" type="submit">${icon('check')}<span>Save my services</span></button></div>
   </form>`;
