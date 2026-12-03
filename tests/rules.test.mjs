@@ -7,6 +7,7 @@ const env = await initializeTestEnvironment({ projectId: 'demo-cafe', firestore:
 const C = 'c1';
 const ROLES = ['owner', 'manager', 'cashier', 'waiter', 'captain', 'kitchen', 'housekeeping'];
 const now = Date.now();
+const TODAY = new Date().toISOString().slice(0, 10);
 const item = { id: 'l1', menuId: 'm1', name: 'Tea', price: 100, qty: 1, sent: 1, note: '' };
 const openOrder = (id, extra = {}) => ({ id, no: 1, table: 'T1', items: [item], status: 'open', createdAt: now, ...extra });
 const paid = (id, m, extra = {}) => ({ ...openOrder(id), status: 'paid', paidAt: now, method: m, subtotal: 100, discount: 0, tax: 5, charges: 0, total: 105, ...extra });
@@ -40,6 +41,8 @@ async function seed() {
     await setDoc(doc(db, 'cafes', C, 'staffPrivate', 'st1'), { salary: 15000 });
     for (const r of [...ROLES, 'other']) await setDoc(doc(db, 'profiles', 'u_' + r), { cafeId: C });
     await setDoc(doc(db, 'loginIndex', 'l_waiter'), { cid: C });
+    await setDoc(doc(db, 'cafes', C, 'drawer', 'd_open'), { open: { amt: 2000, by: 'x', at: now }, moves: [] });
+    for (const r of ['waiter', 'cashier']) await setDoc(doc(db, 'cafes', C, 'clock', 'ck_' + r), { id: 'ck_' + r, uid: 'u_' + r, pk: 'x', day: TODAY, in: now - 8 * 3600e3, out: now - 60e3 });
     await setDoc(doc(db, 'cafes', C, 'menu', 'm1'), { id: 'm1', name: 'Tea', cat: 'Drinks', price: 20, available: true });
     // customer QR ordering: switched on, day opened, café location, places, today's staff code
     await setDoc(doc(db, 'cafes', C, 'public', 'day'), { openMs: Date.now() - 3600e3, closeMs: 0 });
@@ -256,6 +259,17 @@ await each('QR: confirm a guest\'s phone payment', ['owner', 'manager', 'cashier
 await each('QR: save a paid QR bill', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'orders', 'o_qr'), paid('o_qr', 'upi', { channel: 'qr' })));
 await each('QR: link a QR customer to a paid bill', ['owner', 'manager'], (db) => updateDoc(ref(db, 'orders', 'o_paid'), { guest: { name: 'Asha', phone: '9876543210' } }));
 await each('QR: publish a table\'s running bill', FLOOR, (db) => setDoc(ref(db, 'qrBill', 'k_tab'), { items: [], total: 0 }));
+
+await each('open the cash drawer for a NEW day', ['owner', 'manager', 'cashier'], (db) => setDoc(ref(db, 'drawer', '2026-12-03'), { open: { amt: 2000, by: 'x', at: now }, moves: [] }));
+await each('CHANGE the morning opening cash', [], (db) => updateDoc(ref(db, 'drawer', 'd_open'), { open: { amt: 1, by: 'x', at: now } }));
+await each('record cash out after opening', ['owner', 'manager', 'cashier'], (db) => updateDoc(ref(db, 'drawer', 'd_open'), { moves: [{ type: 'out', amt: 50, reason: 'milk', by: 'x', at: now }] }));
+await each('mark TODAY\'s attendance', ['owner', 'manager'], (db) => setDoc(ref(db, 'attendance', TODAY), { s1: 'present' }));
+await each('change attendance from LAST WEEK', ['owner'], (db) => setDoc(ref(db, 'attendance', '2026-11-20'), { s1: 'absent' }));
+for (const r of ['waiter', 'cashier']) await check('ask to keep working after Done for the day', r, true, (db) => updateDoc(ref(db, 'clock', 'ck_' + r), { ask: now }));
+await each('allow someone to keep working', ['owner', 'manager'], (db) => updateDoc(ref(db, 'clock', 'ck_waiter'), { extra: { by: 'x', at: now } }));
+await each('record leftover food', ALL, (db) => setDoc(ref(db, 'leftovers', 'lf1'), { id: 'lf1', name: 'Dosa', qty: 1, price: 80, status: 'open', at: now }));
+for (const r of ROLES) await check('send my day report', r, true, (db) => setDoc(ref(db, 'workRep', 'wr_' + r), { id: 'wr_' + r, uid: 'u_' + r, day: '2026-12-03', at: now, extra: [] }));
+await each("write SOMEONE ELSE's report", ['owner', 'manager'], (db) => setDoc(ref(db, 'workRep', 'wr_x'), { id: 'wr_x', uid: 'u_nobody', day: '2026-12-03', at: now }));
 
 await env.cleanup();
 const byLabel = {};

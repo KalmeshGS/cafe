@@ -75,6 +75,9 @@ const SPEC = [
   { key: 'audit', kind: 'items', coll: 'audit', read: ['owner', 'manager'], write: ALL_ROLES, since: { field: 'date', days: WINDOW_DAYS } },
   // Customer QR ordering (qr.js): printed QR places (doc id = secret key), public settings / menu / today's
   // finished items / the café's ONE UPI ID, today's staff code, checked tables & rooms, running bills on phones
+  // Leftover food (cancelled after cooking) and staff day reports (extras.js)
+  { key: 'leftovers', kind: 'items', coll: 'leftovers', read: ALL_ROLES, write: ALL_ROLES, since: { field: 'at', days: 30, num: true } },
+  { key: 'workRep', kind: 'items', coll: 'workRep', read: ALL_ROLES, write: ALL_ROLES, since: { field: 'at', days: 62, num: true } },
   { key: 'qrPlaces', kind: 'items', coll: 'qrPub', read: FLOOR_ROLES, write: ['owner', 'manager'] },
   { key: 'qrCfg', kind: 'doc', path: ['public', 'qr'], read: ALL_ROLES, write: ['owner', 'manager'] },
   { key: 'payCfg', kind: 'doc', path: ['public', 'pay'], read: ALL_ROLES, write: ['owner'] },
@@ -85,7 +88,7 @@ const SPEC = [
   { key: 'qrVisit', kind: 'map', coll: 'qrVisit', read: FLOOR_ROLES, write: FLOOR_ROLES },
   { key: 'qrBill', kind: 'map', coll: 'qrBill', read: FLOOR_ROLES, write: FLOOR_ROLES },
 ];
-const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads', 'temps', 'hk', 'cleanLog', 'deepJobs', 'supplyReq', 'lostFound', 'qrPlaces', 'qrCfg', 'payCfg', 'qrDayDoc', 'pubMenu', 'pubAvail', 'qrCode', 'qrVisit', 'qrBill']; // need the v3.3 security rules
+const NEW_RULE_KEYS = ['tableState', 'reservations', 'notices', 'stockLog', 'audit', 'duty', 'floor', 'waitlist', 'checks', 'team', 'drawer', 'roster', 'leaves', 'clock', 'pos', 'repairs', 'incidents', 'taskDefs', 'taskLog', 'guides', 'guideReads', 'temps', 'hk', 'cleanLog', 'deepJobs', 'supplyReq', 'lostFound', 'qrPlaces', 'qrCfg', 'payCfg', 'qrDayDoc', 'pubMenu', 'pubAvail', 'qrCode', 'qrVisit', 'qrBill', 'leftovers', 'workRep']; // need the v3.3 security rules
 
 /* ---------------- small helpers ---------------- */
 function canon(v) { // JSON with sorted keys, so the same data always gives the same text

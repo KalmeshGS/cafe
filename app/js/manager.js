@@ -314,7 +314,7 @@ Object.assign(Actions, {
     const r = byId(S.repairs || [], el.dataset.id); if (!r) return;
     const cost = Number(prompt(`Repair cost for "${r.what}" (₹, 0 if free)`, '0'));
     Object.assign(r, { status: 'fixed', fixedAt: Date.now(), fixedBy: meName(), cost: cost > 0 ? round2(cost) : 0 });
-    if (cost > 0 && isMgr()) S.expenses.push({ id: uid('e'), date: dayKey(), cat: 'Maintenance', title: `Repair · ${r.what}`, amount: round2(cost) });
+    if (cost > 0 && isMgr()) S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date: dayKey(), cat: 'Maintenance', title: `Repair · ${r.what}`, amount: round2(cost) });
     save(); openSheet(issuesSheet(), { wide: true }); toast('Marked fixed');
   },
   incidentSolve(el) { const r = byId(S.incidents || [], el.dataset.id); if (!r) return; const how = prompt('How was it solved?', ''); if (how == null) return; Object.assign(r, { status: 'solved', resolution: how.trim().slice(0, 120), solvedBy: meName(), solvedAt: Date.now() }); save(); openSheet(issuesSheet(), { wide: true }); },

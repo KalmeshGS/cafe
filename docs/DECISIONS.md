@@ -36,6 +36,22 @@ Where the spec ("Cafe Journal — Adaptive Business Setup: Research & Build Spec
 | D-24 | Table orders need no waiter by default; staff-code screen off by default; location lock only once the café location is saved. Waitlist, table orders from phones and calls alert owner and floor staff at once. Pay-first guests see "Preparation starts once you pay". | Owner feedback (1 Dec 2026). |
 | D-22 | Also built: pay-my-share at pay-at-end tables (`qrPays`, cashier confirms, shown on the bill), door waitlist QR (`qrWait` → the existing waitlist, "table ready" on the phone), takeaway pickup time, 60-second cancel, rooms (check in / out on the place), languages (English, ಕನ್ನಡ, हिन्दी), "goes well with", "same as last time", ready time, stars after the food, a built-in customer phone in the guest demo / offline version. | Suggestions 2–11, approved 1 Dec 2026. Gateway (Q4) stays later. |
 
+## Owner requests (3 Dec 2026) — done
+
+| # | Decision | Why |
+|---|----------|-----|
+| D-25 | Cash drawer: the morning opening cash and the closing count are **locked once saved** (app + rules). Owner, manager and cashier open it; billing shows a reminder until it is counted. | Owner request. |
+| D-26 | Owner dashboard: **Your features** (what is on) and one-tap **add** for built features (QR, tokens, bookings, credit, loyalty…). It only updates the business-setup answers; nothing is deleted. | Owner request. |
+| D-27 | A dish cancelled after the kitchen started (captain / cashier / manager / owner), or a whole bill cancelled with cooking / ready food, goes to **Leftover food** (`leftovers`): free to staff, give away, **sell at 50%** (a new counter bill) or throw away. Each choice is in the leakage records. | Owner request. |
+| D-28 | Today's expenses on the dashboard open the list with **where each came from** (by hand, vendor bill, stock purchase, salary, repair) and who added it (new entries carry `by` / `at`). | Owner request. |
+| D-29 | Held items can be sent **automatically after 5–30 min** (`o.fireAt`); any open staff phone sends them when the time is up. | Owner request. |
+| D-30 | My work: an **automatic day report** from the app (check-in/out, bills, tables, tickets, cleaning, tasks, drawer) + extra work typed by hand, **sent to the owner** (`workRep`). **Done for the day** locks the app for that person until the owner / manager allows more work (only the owner for a manager). | Owner request. |
+| D-31 | **Staff can use the app only at the café** (owner sets the location in Team & access; owner anywhere). Opening the app there checks them in automatically. Client-side check (the rules can't see a phone's location). | Owner request. |
+| D-32 | Attendance: the manager can't change what someone recorded themselves (check-in / approved leave) or their own; manager edits only today / yesterday (rules); every change goes to the change history. | Owner request. |
+| D-33 | Kitchen TV shows **every** kitchen order (tables and parcels too), not only tokens. | Owner request. |
+| D-34 | The owner can **edit a paid bill** (items, discount, payment) with a reason; the change is kept on the bill and in the leakage records. | Owner request. |
+| D-35 | **Dish codes** (101, 102… per category, or typed): on the order screen type a code (`101`, or `101x2`) + Enter to add — for slips written on paper. | Owner request. |
+
 ## Answers assumed for §15 "Open questions" (change any time)
 
 - Backend: **stay on Firebase** (Auth + Firestore). It already runs live.

@@ -229,7 +229,7 @@ Object.assign(Actions, {
   staffPay(el) {
     const p = byId(S.staff, el.dataset.id); if (!p || !isOwner()) return;
     if (!confirm(`Record salary of ${money(p.salary)} for ${p.name}? It will be added to expenses.`)) return;
-    S.expenses.push({ id: uid('e'), date: dayKey(), cat: 'Salary', title: `Salary · ${p.name}`, amount: Number(p.salary) || 0, staffId: p.id, forMonth: monthKey() });
+    S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date: dayKey(), cat: 'Salary', title: `Salary · ${p.name}`, amount: Number(p.salary) || 0, staffId: p.id, forMonth: monthKey() });
     save(); openSheet(staffSheet(p), { wide: true }); toast('Salary recorded');
   },
   photoClear(el) {

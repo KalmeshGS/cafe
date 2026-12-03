@@ -529,13 +529,13 @@ Object.assign(Actions, {
   payrollPay(el) {
     const r = payrollRows(el.dataset.m).find((x) => x.p.id === el.dataset.id); if (!r || r.paid) return;
     if (!confirm(`Pay ${r.p.name} ${money(r.net)} for ${monthLabel(el.dataset.m)}?`)) return;
-    S.expenses.push({ id: uid('e'), date: dayKey(), cat: 'Salary', title: `Salary · ${r.p.name} · ${monthLabel(el.dataset.m)}`, amount: r.net, staffId: r.p.id, forMonth: el.dataset.m });
+    S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date: dayKey(), cat: 'Salary', title: `Salary · ${r.p.name} · ${monthLabel(el.dataset.m)}`, amount: r.net, staffId: r.p.id, forMonth: el.dataset.m });
     save(); openSheet(payrollSheet(), { wide: true }); toast(`Paid ${money(r.net)} to ${r.p.name}`);
   },
   payrollAdvOpen(el) {
     const p = byId(S.staff, el.dataset.id); if (!p) return;
     const a = Number(prompt(`Advance for ${p.name} (₹)`, '')); if (!(a > 0)) return;
-    S.expenses.push({ id: uid('e'), date: dayKey(), cat: 'Salary', title: `Advance · ${p.name}`, amount: round2(a), staffId: p.id, forMonth: el.dataset.m, advance: true });
+    S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date: dayKey(), cat: 'Salary', title: `Advance · ${p.name}`, amount: round2(a), staffId: p.id, forMonth: el.dataset.m, advance: true });
     logChange('Staff', `Advance · ${p.name}`, '', money(a));
     save(); openSheet(payrollSheet(), { wide: true }); toast('Advance recorded — it comes off this month\'s salary');
   },
