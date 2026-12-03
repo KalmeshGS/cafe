@@ -58,17 +58,63 @@ const ADD_FEATURE = {
   'Rewards (loyalty points)': (a) => { a.q_regulars = [...new Set([...(a.q_regulars || []).filter((x) => x !== 'none'), 'loyalty'])]; },
   'Recipe stock (auto-reduces)': (a) => { a.q_stock = 'recipe'; },
 };
+/** What each service does (shown in the picker) */
+const SERVICE_INFO = {
+  Tables: ['grid', 'Seat guests at tables, see free / running tables'],
+  'Waiter phones': ['phone', 'Waiters take orders on their own phones'],
+  'Fast counter billing': ['receipt', 'Quick bills at the counter'],
+  'Parcels / takeaway': ['box', 'Parcel orders with packing charge'],
+  'Kitchen screen': ['flame', 'Orders appear on a kitchen tablet / TV'],
+  'Table bookings': ['calendar', 'Take reservations for tables'],
+  'Pay-first orders': ['cash', 'Customers pay before the food is made'],
+  'Token numbers': ['grid', 'Each paid order gets a token number'],
+  'Token TV screen': ['eye', 'A TV shows tokens / orders being prepared and ready'],
+  'Running bills (pay at the end)': ['clipboard', 'Keep adding to a table bill, pay at the end'],
+  'QR self-ordering': ['phone', 'Guests scan a QR, order and pay from their phone'],
+  'Credit (khata)': ['book', 'Regular customers pay later'],
+  'Rewards (loyalty points)': ['star', 'Points on every bill for returning guests'],
+  'Recipe stock (auto-reduces)': ['box', 'Stock goes down by recipe when food is served'],
+};
+const svcState = () => { const f = features(); const have = featureList(f).filter((x) => x.built); const on = new Set(have.map((x) => x.label)); return { have, on, can: Object.keys(ADD_FEATURE).filter((l) => !on.has(l)) }; };
+/** The service picker: what is on stays on (can't be removed here); tick extra services to add them */
+function servicesPicker() {
+  const { have, can } = svcState();
+  return `<form class="form svc-pick" data-form="svcPick">
+    ${can.length ? `<p class="eyebrow">You can add</p><div class="svc-grid">
+      ${can.map((l) => `<label class="svc"><input type="checkbox" name="svc" value="${esc(l)}"><span class="svc-ic">${icon(SERVICE_INFO[l]?.[0] || 'plus')}</span><span><b>${esc(l)}</b><small>${esc(SERVICE_INFO[l]?.[1] || '')}</small></span><em class="svc-tag add">${icon('plus')} Add</em></label>`).join('')}
+    </div>` : '<p class="pos">Everything available is already on.</p>'}
+    <p class="eyebrow">Already in your app · ${have.length}</p><div class="svc-grid">
+      ${have.map((x) => `<div class="svc on"><span class="svc-ic">${icon(SERVICE_INFO[x.label]?.[0] || 'check')}</span><span><b>${esc(x.label)}</b><small>${esc(SERVICE_INFO[x.label]?.[1] || 'Already in your app')}</small></span><em class="svc-tag">${icon('check')} On</em></div>`).join('')}
+    </div>
+    <p class="muted sm">${icon('lock')} Nothing you already have is removed — ticked services are added, and your screens update at once. (To switch something off later: Settings → Business setup.)</p>
+    <div class="form-actions">${S.settings.servicesPicked ? '<span></span>' : btn('Not now', 'svcLater', { cls: 'ghost' })}<button class="btn primary" type="submit">${icon('plus')}<span>Add selected</span></button></div>
+  </form>`;
+}
 function featuresCard() {
   if (!isOwnerX() || typeof features !== 'function') return '';
-  const f = features(); const have = featureList(f).filter((x) => x.built);
-  const on = new Set(have.map((x) => x.label));
-  const can = Object.keys(ADD_FEATURE).filter((l) => !on.has(l));
+  const { have, can } = svcState();
+  // first time: a welcome card with the picker, open
+  if (!S.settings.servicesPicked) return `<section class="card svc-card"><p class="eyebrow">Welcome</p><h2>Choose the services you want</h2>
+    <p class="muted">Your app already has the ones marked <b>On</b>. Tick anything extra your café needs.</p>${servicesPicker()}</section>`;
   let seen = ''; try { seen = localStorage.getItem(`cj.featSeen.${(typeof Cloud !== 'undefined' && Cloud.cid) || 'local'}`) || ''; } catch (e) { /* ignore */ }
   const openIt = seen !== dayKey();
   return `<details class="card feat-card" ${openIt ? 'open' : ''} data-feat-card><summary>${eyebrow('Your features')} <small class="muted">${have.length} on${can.length ? ` · ${can.length} more you can add` : ''}</small></summary>
     <div class="chip-row">${have.map((x) => `<span class="chip sm on">${icon('check')} ${esc(x.label)}</span>`).join('')}</div>
     ${can.length ? `<p class="muted sm">Add more — your screens update at once, nothing is deleted:</p><div class="chip-row">${can.map((l) => `<button type="button" class="chip sm" data-act="featAdd" data-l="${esc(l)}">${icon('plus')} ${esc(l)}</button>`).join('')}</div>` : ''}
-    <div class="btn-row tight">${btn('All business settings', 'bizSetup', { cls: 'ghost sm', ic: 'edit' })}</div></details>`;
+    <div class="btn-row tight">${can.length ? btn('Add services', 'svcOpen', { cls: 'primary sm', ic: 'plus' }) : ''}${btn('All business settings', 'bizSetup', { cls: 'ghost sm', ic: 'edit' })}</div></details>`;
+}
+/** Add services (only ever adds) */
+function addServices(labels) {
+  const prof = profileOf(); const a = JSON.parse(JSON.stringify(prof.answers));
+  const done = labels.filter((l) => ADD_FEATURE[l]);
+  done.forEach((l) => ADD_FEATURE[l](a));
+  if (done.length) {
+    const ps = profileSettings(a, meName2());
+    Object.assign(S.settings, { profile: ps.profile, features: ps.features, taxProfile: ps.taxProfile });
+    if (ps.features.tables && !(Number(S.settings.tables) > 0) && !(S.settings.areas || []).length) S.settings.tables = ps.tables || 6;
+    if (typeof logChange === 'function') logChange('Business setup', 'Services added', '', done.join(', '));
+  }
+  return done;
 }
 document.addEventListener('toggle', (e) => { if (e.target?.matches?.('[data-feat-card]')) { try { localStorage.setItem(`cj.featSeen.${(typeof Cloud !== 'undefined' && Cloud.cid) || 'local'}`, dayKey()); } catch (er) { /* ignore */ } } }, true);
 
@@ -444,15 +490,12 @@ Object.assign(Actions, {
   goExpenses() { closeSheet(); go('expenses'); },
   featAdd(el) {
     if (!isOwnerX()) return;
-    const label = el.dataset.l; const fn = ADD_FEATURE[label]; if (!fn) return;
+    const label = el.dataset.l; if (!ADD_FEATURE[label]) return;
     if (!confirm(`Add "${label}"? Your screens update at once. You can change it back any time in Settings → Business setup.`)) return;
-    const prof = profileOf(); const a = JSON.parse(JSON.stringify(prof.answers)); fn(a);
-    const ps = profileSettings(a, meName2());
-    Object.assign(S.settings, { profile: ps.profile, features: ps.features, taxProfile: ps.taxProfile });
-    if (ps.features.tables && !(Number(S.settings.tables) > 0) && !(S.settings.areas || []).length) S.settings.tables = ps.tables || 6;
-    if (typeof logChange === 'function') logChange('Business setup', 'Feature added', '', label);
-    save(); toast(`${label} added ✓`);
+    addServices([label]); save(); toast(`${label} added ✓`);
   },
+  svcOpen() { if (isOwnerX()) openSheet(`${sheetHead('Your app', 'Add services')}${servicesPicker()}`, { wide: true }); },
+  svcLater() { if (!isOwnerX()) return; S.settings.servicesPicked = Date.now(); save(); toast('You can add services any time from the dashboard (Your features).'); },
   leftOpen() { openSheet(leftoverSheet(), { wide: true }); },
   leftDo(el) {
     const x = (S.leftovers || []).find((y) => y.id === el.dataset.id); if (!x || x.status !== 'open') return;
@@ -507,6 +550,13 @@ Object.assign(Changes, {
   repDay(el) { App.ui.repDay = el.value; openSheet(repsSheet(el.value), { wide: true }); },
 });
 Object.assign(Forms, {
+  svcPick(fd) {
+    if (!isOwnerX()) return;
+    const done = addServices(fd.getAll('svc').map(String));
+    S.settings.servicesPicked = Date.now();
+    closeSheet(); save();
+    toast(done.length ? `Added: ${done.join(', ')} ✓` : 'Saved — you can add services any time from the dashboard.');
+  },
   cancelCooked(fd) {
     const o = byId(S.orders, fd.get('o')); const l = o?.items.find((x) => x.id === fd.get('l')); if (!o || !l) return closeSheet();
     const n = Math.max(1, Math.min(lineState(o, l).locked, Number(fd.get('n')) || 1));
