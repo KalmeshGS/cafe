@@ -251,9 +251,10 @@ function lockedScreen() {
   const c = clockOf(meKey(), dayKey()); const r = myRep() || {};
   return `<main class="day-done"><section class="card center">
     <p class="eyebrow">${esc(S.settings.name || '')}</p><h1>Done for the day ✓</h1>
-    <p>You checked out at <b>${esc(hhmm(c.out))}</b>. Thank you, ${esc(Session.user()?.name || '')}!</p>
+    <p>You finished the day at <b>${esc(hhmm(c.out))}</b>. Thank you, ${esc(Session.user()?.name || '')}!</p>
+    <p class="muted sm">You can't take orders or bills now. To work more today, ask the owner / manager to allow it.</p>
     ${r.sentAt ? `<p class="pos sm">${icon('check')} Your report was sent to the owner.</p>` : btn('Send my report to the owner', 'repSend', { cls: 'primary block', ic: 'send' })}
-    ${c.ask ? `<p class="banner info">${icon('clock')}<span>Asked to keep working at ${esc(fmtTime(c.ask))} — waiting for the owner / manager.</span></p>` : btn('Ask to keep working', 'extraAsk', { cls: 'ghost block', ic: 'clock' })}
+    ${c.ask ? `<p class="banner info">${icon('clock')}<span>Asked to keep working at ${esc(fmtTime(c.ask))} — waiting for the owner / manager. This screen opens by itself when they allow it.</span></p>` : btn('Ask to keep working', 'extraAsk', { cls: 'primary block', ic: 'clock' })}
     ${btn('Log out', 'logout', { cls: 'link-btn' })}</section></main>`;
 }
 /** Called at the start of every screen draw (main.js render): a full-screen gate, or '' */
@@ -307,10 +308,14 @@ function autoCheckIn() {
   Actions.clockIn = function (...a) { const L = staffLoc(); if (L.on && L.lat && Session.role() !== 'owner' && !geoOk()) { App2.geoMsg = ''; render(); return; } return baseIn.apply(this, a); };
   const baseOut = Actions.clockOut;
   Actions.clockOut = function (...a) {
-    if (Session.role() !== 'owner' && !confirm('Done for the day? The app will lock for you until the owner or manager allows more work.')) return;
+    if (Session.role() !== 'owner' && !confirm('Done for the day? Your report goes to the owner and you will be logged out. To work again today, the owner or manager must allow it.')) return;
     const r = baseOut.apply(this, a);
-    // the day's report goes with it
+    // the day's report goes with it, then the person is logged out
     saveRep({ auto: autoReport(), sentAt: Date.now() }); save();
+    if (Session.role() !== 'owner') {
+      toast('Done for the day ✓ Report sent. Logging you out…');
+      setTimeout(async () => { try { if (typeof Cloud !== 'undefined' && Cloud.on && Cloud.flush) await Cloud.flush(); } catch (e) { /* ignore */ } Actions.logout(); }, 1200);
+    }
     return r;
   };
 }
