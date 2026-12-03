@@ -52,6 +52,8 @@ Where the spec ("Cafe Journal — Adaptive Business Setup: Research & Build Spec
 | D-34 | The owner can **edit a paid bill** (items, discount, payment) with a reason; the change is kept on the bill and in the leakage records. | Owner request. |
 | D-35 | **Dish codes** (101, 102… per category, or typed): on the order screen type a code (`101`, or `101x2`) + Enter to add — for slips written on paper. | Owner request. |
 
+| D-36 | **POS** screen (cashier starts there; owner / manager next to Orders): floor with table number + Enter jump, + Parcel, area filters, status colours (free / running / not sent / bill printed / settled today); order screen with categories + counts, dish tiles with codes, quick box (`101`, `2*101`, name, `/ note`), waiter, guests, tax lines, **KOT F4 · Print bill F8 · Settle F9**, Esc back. Uses the same bills, kitchen tickets and rules as the rest of the app. | Owner request with a reference layout (3 Dec 2026); our own design. |
+
 ## Answers assumed for §15 "Open questions" (change any time)
 
 - Backend: **stay on Firebase** (Auth + Firestore). It already runs live.
