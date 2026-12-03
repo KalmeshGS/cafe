@@ -1383,3 +1383,25 @@ body.kds-big .kot .btn { min-height: 52px; font-size: 18px; }
 }
 .check > span > small { display: block; font-weight: 400; }
 .qr-tag { font-style: normal; font-size: .72rem; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); vertical-align: middle; }
+
+/* ---------------- owner requests (3 Dec): features, expenses, leftovers, my report, day done, codes ---------------- */
+.kpi-tap { cursor: pointer; }
+.kpi-tap:hover, .kpi-tap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.feat-card summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.feat-card summary::-webkit-details-marker { display: none; }
+.feat-card .chip.on { background: var(--accent-soft); border-color: transparent; }
+.exp-src small { display: inline; }
+.left-row { padding: 10px 12px; margin: 8px 0; }
+.hold-timer { margin: 6px 0; }
+.fire-at { margin: 4px 0; }
+.rep-auto, .rep-extra { margin: 4px 0 8px; padding-left: 20px; }
+.rep-auto li, .rep-extra li { margin: 2px 0; }
+.rep-add .search-row { display: flex; gap: 8px; }
+.rep-add input { flex: 1; min-width: 0; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line, #e7e0d6); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.day-done { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.day-done .card { max-width: 440px; width: 100%; display: grid; gap: 12px; }
+.dish-code { display: inline-block; min-width: 28px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .8rem; text-align: center; }
+.menu-item[data-code]::before { content: attr(data-code); position: absolute; top: 6px; left: 6px; font-size: .7rem; font-weight: 700; padding: 0 5px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.menu-item { position: relative; }
+.drawer-lock { color: var(--muted); }
+.tv-tok.tv-tbl b { font-size: 2rem; }

@@ -159,7 +159,7 @@ function emptyState() {
     settings: null,
     menu: [], orders: [], kots: [], stock: [], expenses: [],
     vendors: [], vendorTx: [], staff: [], attendance: {}, journal: {}, tableState: {}, reservations: [], notices: [], stockLog: [], audit: [], duty: {}, floor: null, waitlist: [], checks: {}, team: null, drawer: {}, roster: {}, leaves: [], clock: [], pos: [], repairs: [], incidents: [], taskDefs: [], taskLog: {}, guides: [], guideReads: {}, temps: {}, hk: {}, cleanLog: [], deepJobs: [], supplyReq: [], lostFound: [],
-    qrPlaces: [], qrCfg: null, payCfg: null, qrDayDoc: null, pubMenu: null, pubAvail: null, qrCode: null, qrVisit: {}, qrBill: {}, qrOrders: [], qrCalls: [], qrWait: [], qrPays: [],
+    leftovers: [], workRep: [], qrPlaces: [], qrCfg: null, payCfg: null, qrDayDoc: null, pubMenu: null, pubAvail: null, qrCode: null, qrVisit: {}, qrBill: {}, qrOrders: [], qrCalls: [], qrWait: [], qrPays: [],
     users: [], requests: [], recovery: null,
     seq: { day: '', n: 0, emp: 0 },
   };

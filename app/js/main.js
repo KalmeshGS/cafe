@@ -56,6 +56,8 @@ function render() {
   applyTheme();
   const root = $('#app');
   if (typeof Cloud !== 'undefined' && Cloud.on && !Cloud.attached) { root.innerHTML = Cloud.screen(); return; }
+  // "Done for the day" lock and "staff only at the café" (extras.js)
+  if (S.settings && typeof renderGate === 'function') { const g = renderGate(); if (g) { root.innerHTML = g; return; } }
   if (!S.settings) {
     // Links from the website: app/#/signup opens the sign-up steps, app/#/login explains how to log in here
     const entry = parseHash().view;
@@ -409,7 +411,7 @@ const Forms = {
     closeSheet(); save();
   },
   expense(fd) {
-    S.expenses.push({ id: uid('e'), title: fd.get('title').trim(), amount: num(fd.get('amount')), date: fd.get('date') || dayKey(), cat: fd.get('cat') || 'Other' });
+    S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), title: fd.get('title').trim(), amount: num(fd.get('amount')), date: fd.get('date') || dayKey(), cat: fd.get('cat') || 'Other' });
     App.ui.month = (fd.get('date') || dayKey()).slice(0, 7);
     closeSheet(); save(); toast('Expense added');
   },
@@ -423,7 +425,7 @@ const Forms = {
     const v = byId(S.vendors, fd.get('id')); const a = num(fd.get('amount')); if (!v || a <= 0) return;
     v.due = round2(v.due + a);
     S.vendorTx.push({ id: uid('t'), vendorId: v.id, type: 'bill', amount: a, date: dayKey(), note: fd.get('note').trim() });
-    S.expenses.push({ id: uid('e'), date: dayKey(), cat: 'Vendor', title: `${v.name} bill${fd.get('note').trim() ? ' · ' + fd.get('note').trim() : ''}`, amount: a, vendorId: v.id });
+    S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date: dayKey(), cat: 'Vendor', title: `${v.name} bill${fd.get('note').trim() ? ' · ' + fd.get('note').trim() : ''}`, amount: a, vendorId: v.id });
     save(); openSheet(vendorSheet(v), { wide: true }); toast('Bill added — also counted in expenses');
   },
   vendorPay(fd) {

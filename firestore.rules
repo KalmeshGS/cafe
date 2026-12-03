@@ -105,7 +105,14 @@ service cloud.firestore {
       // Staff names + roles for the captain's "Sections & waiters" (no phone, salary or login details)
       match /meta/team  { allow read: if ok(cid); allow write: if owner(cid); }
       // Cash drawer: opening cash, cash in / out, count at closing (one document per day)
-      match /drawer/{day} { allow read, write: if can(cid, ['owner', 'manager', 'cashier']); }
+      match /drawer/{day} {
+        allow read, create: if can(cid, ['owner', 'manager', 'cashier']);
+        // the morning opening cash and the closing count are locked once saved
+        allow update: if can(cid, ['owner', 'manager', 'cashier'])
+          && (resource.data.get('open', null) == null || request.resource.data.get('open', null) == resource.data.open)
+          && (resource.data.get('close', null) == null || request.resource.data.get('close', null) == resource.data.close);
+        allow delete: if false;
+      }
       // Manager tools and "My work"
       match /roster/{week}     { allow read: if ok(cid); allow write: if can(cid, ['owner', 'manager']); }
       // leave: staff ask for themselves (pending) or cancel their own; the manager / owner decides
@@ -121,7 +128,9 @@ service cloud.firestore {
         allow read: if ok(cid);
         allow create: if ok(cid) && request.resource.data.uid == request.auth.uid;
         allow update: if can(cid, ['owner', 'manager'])
-          || (ok(cid) && resource.data.uid == request.auth.uid && onlyKeys(['out']) && resource.data.out == null);
+          || (ok(cid) && resource.data.uid == request.auth.uid && onlyKeys(['out']) && resource.data.out == null)
+          // after "Done for the day": ask the owner / manager to keep working
+          || (ok(cid) && resource.data.uid == request.auth.uid && onlyKeys(['ask']) && resource.data.out != null && request.resource.data.ask is number);
         allow delete: if can(cid, ['owner', 'manager']);
       }
       match /pos/{id}          { allow read, write: if can(cid, ['owner', 'manager']); }
@@ -226,7 +235,12 @@ service cloud.firestore {
       match /vendorTx/{id}   { allow read, write: if can(cid, ['owner', 'manager']); }
       match /staff/{id}      { allow read: if can(cid, ['owner', 'manager', 'cashier']); allow write: if can(cid, ['owner', 'manager']); }
       match /staffPrivate/{id} { allow read, write: if owner(cid); }   // salary, KYC, address, DOB…
-      match /attendance/{day} { allow read: if can(cid, ['owner', 'manager', 'cashier']); allow write: if can(cid, ['owner', 'manager']); }
+      match /attendance/{day} {
+        allow read: if can(cid, ['owner', 'manager', 'cashier']);
+        // the owner any day; the manager only today and yesterday
+        allow write: if owner(cid) || (can(cid, ['manager'])
+          && timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10])) > request.time - duration.value(2, 'd'));
+      }
       match /journal/{day}   { allow read, write: if can(cid, ['owner', 'manager', 'cashier']); }
       match /tables/{table}  {
         allow read: if ok(cid);
@@ -247,6 +261,13 @@ service cloud.firestore {
         allow read: if can(cid, ['owner', 'manager']);
         allow create: if ok(cid) && request.resource.data.type is string;
         allow update, delete: if owner(cid);
+      }
+      // Leftover food (cancelled after the kitchen started) and staff day reports
+      match /leftovers/{id} { allow read, create, update: if ok(cid); allow delete: if can(cid, ['owner', 'manager']); }
+      match /workRep/{id} {
+        allow read: if ok(cid);
+        allow create, update: if can(cid, ['owner', 'manager']) || (ok(cid) && request.resource.data.uid == request.auth.uid && (resource == null || resource.data.uid == request.auth.uid));
+        allow delete: if owner(cid);
       }
       match /reservations/{id} { allow read: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain', 'housekeeping']); allow write: if can(cid, ['owner', 'manager', 'cashier', 'waiter', 'captain']); }
 

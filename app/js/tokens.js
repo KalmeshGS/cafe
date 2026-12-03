@@ -60,16 +60,18 @@ const TOKEN_ROLES = ['owner', 'manager', 'cashier', 'kitchen', 'captain'];
 const canTokens = () => TOKEN_ROLES.includes(Session.role());
 Views.tokens = () => {
   const today = dayKey();
-  const ks = S.kots.filter((k) => k.token && dayKey(k.createdAt) === today);
-  const prep = ks.filter((k) => k.status === 'new' || k.status === 'cooking').sort((a, b) => a.token - b.token);
+  // every kitchen order shows: token numbers, tables and parcels
+  const ks = S.kots.filter((k) => dayKey(k.createdAt) === today);
+  const prep = ks.filter((k) => k.status === 'new' || k.status === 'cooking').sort((a, b) => a.createdAt - b.createdAt);
   const ready = ks.filter((k) => k.status === 'ready').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  const tile = (k, cls) => `<div class="tv-tok ${cls}"><b>${esc(k.token)}</b>${k.custName ? `<small>${esc(k.custName)}</small>` : ''}</div>`;
+  const name = (k) => (k.token ? String(k.token) : k.table === 'Takeaway' ? `TA ${k.no}` : (typeof tableTitle === 'function' ? tableTitle(k.table) : k.table));
+  const tile = (k, cls) => `<div class="tv-tok ${cls} ${k.token ? '' : 'tv-tbl'}"><b>${esc(name(k))}</b>${k.custName ? `<small>${esc(k.custName)}</small>` : k.token ? '' : `<small>${esc(pl(sum(k.items, (i) => i.qty), 'item'))}</small>`}</div>`;
   return `<main class="tv">
     <header class="tv-h"><strong>${esc(S.settings?.name || '')}</strong><span>${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
       <button class="btn ghost sm tv-exit" data-act="closeTokens">${icon('x')}<span>Close</span></button></header>
     <div class="tv-cols">
       <section><h2>Preparing</h2><div class="tv-grid">${prep.map((k) => tile(k, 'prep')).join('') || '<p class="tv-empty">—</p>'}</div></section>
-      <section class="ready"><h2>Ready — please collect</h2><div class="tv-grid">${ready.map((k) => tile(k, 'ready')).join('') || '<p class="tv-empty">—</p>'}</div></section>
+      <section class="ready"><h2>Ready</h2><div class="tv-grid">${ready.map((k) => tile(k, 'ready')).join('') || '<p class="tv-empty">—</p>'}</div></section>
     </div></main>`;
 };
 let tvReady = null;

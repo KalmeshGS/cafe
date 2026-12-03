@@ -302,7 +302,7 @@ Object.assign(Forms, {
     S.stockLog.push({ id, type: 'purchase', date, at: Date.now(), by: Session.user()?.name || ROLES[Session.role()]?.label || '', vendorId: v?.id || null, vendorName: v?.name || 'Market', invoice, paid, total, lines: lines.map(({ s, q, a }) => ({ stockId: s.id, name: s.name, unit: s.unit, qty: q, amount: a })) });
     if (total > 0) {
       const title = `Purchase · ${v ? v.name : 'market'}${invoice ? ` · ${invoice}` : ''}`;
-      S.expenses.push({ id: uid('e'), date, cat: v ? 'Vendor' : 'Kitchen', title, amount: total, vendorId: v?.id || undefined, purchaseId: id });
+      S.expenses.push({ id: uid('e'), by: Session.user()?.name || '', at: Date.now(), date, cat: v ? 'Vendor' : 'Kitchen', title, amount: total, vendorId: v?.id || undefined, purchaseId: id });
       if (v) {
         S.vendorTx.push({ id: uid('t'), vendorId: v.id, type: 'bill', amount: total, date, note: invoice ? `Invoice ${invoice}` : 'Purchase', purchaseId: id });
         if (paid) S.vendorTx.push({ id: uid('t'), vendorId: v.id, type: 'payment', amount: total, date, method: 'cash', note: 'Paid at purchase' });
