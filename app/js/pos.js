@@ -17,7 +17,7 @@ if (typeof viewsFor === 'function') {
     const v = basePosViews(role);
     if (!POS_ROLES.includes(role) || v.includes('pos')) return v;
     // the cashier starts on POS; owner and manager find it next to Orders
-    if (role === 'cashier') return ['pos', ...v];
+    if (role === 'cashier' && feat('tables')) return ['pos', ...v];   // counter-only cafés keep fast counter billing first
     const i = v.indexOf('orders'); const out = v.slice(); out.splice(i >= 0 ? i + 1 : 1, 0, 'pos'); return out;
   };
 }
